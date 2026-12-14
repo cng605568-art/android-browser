@@ -12,6 +12,9 @@ on:
 
 permissions:
   contents: read
+  # Signed build-provenance attestations: proof that each APK was built from this repository.
+  id-token: write
+  attestations: write
 
 concurrency:
   group: build-apk-${{ github.ref }}
@@ -157,6 +160,7 @@ jobs:
         run: |
           set -euo pipefail
 
+          signed_apk=""
           version_name="$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)"
           gecko_version="$(sed -n 's/^geckoview = "\(.*\)"$/\1/p' gradle/libs.versions.toml)"
           mkdir -p dist
@@ -198,8 +202,29 @@ jobs:
 
               key="$(echo "${type}_${abi}" | tr '[:lower:]-' '[:upper:]_')"
               echo "APK_${key}=$out" >> "$GITHUB_ENV"
+              if [ "$type" = "debug" ] && [ "$abi" = "arm64-v8a" ]; then signed_apk="$out"; fi
             done
           done
+
+          # Signing certificate fingerprint, so anyone can check an APK really came from this project.
+          apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          cert_sha256="$("$apksigner" verify --print-certs "$signed_apk" \
+            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          {
+            echo ""
+            if [ "$HAS_SIGNING_KEY" = "true" ]; then
+              echo "**Signing certificate SHA-256:** \`$cert_sha256\`"
+            else
+              echo "**Signing certificate SHA-256:** \`$cert_sha256\` (throwaway debug key: add the signing secrets for a permanent one)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Attest build provenance
+        # Pull requests (including Dependabot's) get a read-only token that cannot sign.
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/*.apk
 
       - name: Upload debug APK (arm64-v8a, most phones, tablets and DeX)
         uses: actions/upload-artifact@v7

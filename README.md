@@ -2,7 +2,7 @@
 
 A fast, open-source, desktop-class Android browser built on Mozilla **GeckoView**. It has uBlock Origin built in, installs any Firefox add-on, has a desktop mode that sites can't detect as a phone, shows a PC-style tab strip on tablets and Samsung DeX, and puts a one-handed address bar at the bottom of phones. It has no analytics, ads or accounts, and every APK is built for free by GitHub Actions.
 
-> **Status:** the build system and CI pipeline are done. The Kotlin app code comes next. Until it lands, CI APKs install but close as soon as they open.
+> **Status:** v1.0 feature set complete. Grab an APK from the latest green Actions run (see [Download](#download)).
 
 ## Features (v1.0 scope)
 
@@ -34,6 +34,10 @@ A fast, open-source, desktop-class Android browser built on Mozilla **GeckoView*
 | `Alt+Left` / `Alt+Right` | Back / forward |
 
 **Your data stays on your device.** Bookmarks and settings export to a JSON file, and bookmarks also export to the standard HTML format that Firefox and Chrome import. Both go through Android's file picker. Google cloud backup of app data is switched off. On Android 12+, phone-to-phone transfer when you set up a new device still copies everything.
+
+**Also built in:** tabs that survive restarts, Ctrl+Shift+T-style undo for closed tabs, pinned tabs, long-press menus for links and images, a copy/paste toolbar for selected text, downloads that keep going in the background, native pickers for page dialogs (dates, colours, `<select>` lists, file and camera uploads), site permission prompts, HTTPS-only mode, Total Cookie Protection and Global Privacy Control.
+
+**Not in v1:** web notifications from sites, a built-in password manager (use a password-manager add-on such as Bitwarden), private browsing, sync, and uploading whole folders.
 
 **Design rules:** dense and utility-first, with 6–8 dp corners, 1 dp hairline dividers and a true-black (`#000000`) OLED dark theme. There are no gradients, glass effects or oversized cards. Every control has a 48 dp touch target and ripple feedback.
 
@@ -137,7 +141,19 @@ android-browser/
 │       ├── assets/extensions/
 │       │   └── ublock_origin/          Filled by CI (git-ignored)
 │       ├── java/io/github/cng605568art/browser/
-│       │                               Kotlin sources (next phase)
+│       │   ├── BrowserApplication.kt   Starts GeckoView (main process only)
+│       │   ├── AppContainer.kt         Wires everything together; engine settings
+│       │   ├── MainActivity.kt         Links from other apps, keyboard shortcuts, fullscreen
+│       │   ├── tabs/                   TabRepository (restore, undo close), page events, error pages
+│       │   ├── extensions/             ExtensionManager (built-in uBlock Origin), ExtensionPopupHost
+│       │   ├── desktop/                DesktopModeManager
+│       │   ├── search/                 SearchEngineManager (URL templates, OpenSearch)
+│       │   ├── backup/                 BackupManager (JSON backup, bookmarks.html)
+│       │   ├── input/                  KeyboardShortcutHandler
+│       │   ├── downloads/              Download controller and foreground service
+│       │   ├── prompts/, permissions/  Page dialogs and site permissions
+│       │   ├── bookmarks/, settings/, core/
+│       │   └── ui/                     Compose UI: phone and desktop layouts, tab switcher, screens, theme
 │       └── res/                        Theme, launcher icon, backup rules, file-provider paths
 ├── gradle/
 │   ├── libs.versions.toml              Every dependency version in one place
@@ -163,7 +179,23 @@ The app targets API 36 rather than 37 on purpose. Apps targeting Android 17 are 
 
 The app adds no analytics, crash reporting or ad SDKs. The table above is its complete list of libraries.
 
-## Third-party software
+## Verify an APK
+
+A browser sees everything you type, including passwords, so you shouldn't have to take its word for it. Every APK is built in public by GitHub Actions from the code in this repository, and you can check that in two independent ways:
+
+1. **Build provenance.** Each APK built from `main` gets a signed attestation from GitHub. It records the exact commit and workflow run that produced the APK. To check a downloaded APK with the [GitHub CLI](https://cli.github.com/):
+
+   ```sh
+   gh attestation verify Kestrel-1.0.0-build12-arm64-v8a-release.apk --repo cng605568-art/android-browser
+   ```
+
+2. **Signing certificate.** Each run summary shows the SHA-256 fingerprint of the certificate that signed its APKs. The official fingerprint is the one shown on runs from this repository's `main` branch. An APK signed with any other certificate did not come from this project. Check a file with `apksigner verify --print-certs <file>.apk` from the Android SDK, or with an on-device app such as App Manager. Once Kestrel is installed, Android itself refuses any update signed with a different certificate.
+
+## Licence
+
+Kestrel is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See [LICENSE](LICENSE). Anyone who distributes a modified version must publish its source code under the same terms.
+
+Third-party software:
 
 - **GeckoView** © Mozilla, [MPL 2.0](https://www.mozilla.org/MPL/2.0/).
 - **uBlock Origin** © Raymond Hill and contributors, [GPLv3](https://github.com/gorhill/uBlock/blob/master/LICENSE.txt). It is bundled unmodified from the official releases; its source code is at [github.com/gorhill/uBlock](https://github.com/gorhill/uBlock).
