@@ -25,7 +25,12 @@ val hasReleaseKey = releaseKeystorePath.isPresent &&
 
 android {
     namespace = "io.github.cng605568art.browser"
-    compileSdk = 37
+    // GeckoView 162 and Compose 1.13 are built against the Android 17 QPR2 SDK (API 37.2).
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "io.github.cng605568art.browser"
@@ -118,7 +123,7 @@ kotlin {
 val bundledUblockManifest: File =
     layout.projectDirectory.file("src/main/assets/extensions/ublock_origin/manifest.json").asFile
 
-val verifyBundledExtensions by tasks.registering {
+val verifyBundledExtensions = tasks.register("verifyBundledExtensions") {
     group = "verification"
     description = "Stops the build when the bundled uBlock Origin files are missing."
     val manifest = bundledUblockManifest
