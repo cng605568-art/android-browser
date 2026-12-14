@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Android 8-9: finished downloads in the public Downloads folder. -->
+    <external-path name="downloads" path="Download/" />
+    <!-- Photos and videos taken for a page's file-upload field. -->
+    <cache-path name="captures" path="captures/" />
+</paths>

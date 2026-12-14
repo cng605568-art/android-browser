@@ -1,0 +1,169 @@
+# Kestrel
+
+A fast, open-source, desktop-class Android browser built on Mozilla **GeckoView**. It has uBlock Origin built in, installs any Firefox add-on, has a desktop mode that sites can't detect as a phone, shows a PC-style tab strip on tablets and Samsung DeX, and puts a one-handed address bar at the bottom of phones. It has no analytics, ads or accounts, and every APK is built for free by GitHub Actions.
+
+> **Status:** the build system and CI pipeline are done. The Kotlin app code comes next. Until it lands, CI APKs install but close as soon as they open.
+
+## Features (v1.0 scope)
+
+**uBlock Origin, built in.** Every build downloads the latest release from [Raymond Hill's official GitHub releases](https://github.com/gorhill/uBlock/releases), verifies it, and bundles it unmodified. It installs on first launch and appears in Add-ons like any other add-on, with its dashboard, element picker and custom filter lists.
+
+**Full Firefox add-ons.** You can install add-ons from [addons.mozilla.org](https://addons.mozilla.org), pick a local `.xpi` file, or open one from a file manager. Add-on popups (uBlock Origin, Bitwarden, Dark Reader, Tampermonkey) open in a resizable panel. `about:config` is one tap away, behind a warning.
+
+**Real desktop mode**, for all sites or per site. It sends a desktop user agent (`USER_AGENT_MODE_DESKTOP`) and lays the page out on a desktop-width viewport (`VIEWPORT_MODE_DESKTOP`, GeckoView's equivalent of WebView's wide-viewport/overview mode). Google Docs, Notion, Figma and GitHub then serve their full desktop interfaces.
+
+**Your choice of search engine.** Startpage, DuckDuckGo, Brave Search and Google are built in. You can also add any URL template with `%s`, such as your own SearXNG instance, or an OpenSearch engine.
+
+**Layout that fits the screen:**
+
+| Screen | Layout |
+| --- | --- |
+| Tablet, foldable, Samsung DeX, desktop window | Top tab strip with favicons, close buttons, `+` and pinned tabs; compact address bar |
+| Phone | Address bar at the bottom: swipe it left/right to switch tabs, swipe up for the tab grid |
+
+**Hardware keyboard shortcuts:**
+
+| Keys | Action |
+| --- | --- |
+| `Ctrl+T` | New tab |
+| `Ctrl+W` | Close tab |
+| `Ctrl+Shift+T` | Reopen closed tab |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
+| `Ctrl+L` | Focus address bar |
+| `Ctrl+R` / `F5` | Reload |
+| `Alt+Left` / `Alt+Right` | Back / forward |
+
+**Your data stays on your device.** Bookmarks and settings export to a JSON file, and bookmarks also export to the standard HTML format that Firefox and Chrome import. Both go through Android's file picker. Google cloud backup of app data is switched off. On Android 12+, phone-to-phone transfer when you set up a new device still copies everything.
+
+**Design rules:** dense and utility-first, with 6–8 dp corners, 1 dp hairline dividers and a true-black (`#000000`) OLED dark theme. There are no gradients, glass effects or oversized cards. Every control has a 48 dp touch target and ripple feedback.
+
+## Download
+
+1. Open the repository's **Actions** tab and click the latest green **Build APK** run.
+2. Under **Artifacts**, download the APK for your device (you need to be signed in to GitHub):
+
+   | File | Use it for |
+   | --- | --- |
+   | `…-arm64-v8a-…apk` | Almost every phone and tablet from the last 8 years, Samsung DeX |
+   | `…-other-ABIs-…` | `armeabi-v7a` for old 32-bit phones, `x86_64` for Chromebooks and emulators |
+
+3. Prefer `release` over `debug` when both exist. It is optimised and noticeably smoother. Release APKs are built only when the signing secrets below are set.
+
+Artifacts are kept for 30 days. You need Android 8.0 or newer.
+
+## Signed builds that update in place
+
+Without a permanent key, each CI build is signed with a throwaway key. Android then refuses to install a new build over the old one, and you must uninstall first, which deletes your tabs and bookmarks. Adding a key once fixes this for every future build. It also turns on optimised release APKs.
+
+1. **Make a keystore**, or reuse one you already have. Keep it and its password safe: if you lose them, you can never update the installed app again.
+
+   ```sh
+   keytool -genkeypair -v -keystore kestrel-release.jks -alias kestrel -keyalg RSA -keysize 4096 -validity 10000
+   ```
+
+   `keytool` comes with any JDK, including the one inside Android Studio.
+
+2. **Turn it into text**:
+
+   ```powershell
+   # Windows PowerShell: copies the text to the clipboard
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("kestrel-release.jks")) | Set-Clipboard
+   ```
+
+   ```sh
+   # Linux
+   base64 -w0 kestrel-release.jks
+   # macOS
+   base64 -i kestrel-release.jks
+   ```
+
+3. **Add repository secrets** under **Settings → Secrets and variables → Actions → New repository secret**:
+
+   | Secret | Required | Value |
+   | --- | --- | --- |
+   | `ANDROID_KEYSTORE_BASE64` | yes | The text from step 2 |
+   | `ANDROID_KEYSTORE_PASSWORD` | yes | Keystore password |
+   | `ANDROID_KEY_ALIAS` | no | Key alias; the keystore's first key is used if unset |
+   | `ANDROID_KEY_PASSWORD` | no | Key password, if it differs from the keystore password |
+
+4. Start a build with **Actions → Build APK → Run workflow**.
+
+With the key in place, both debug and release APKs are signed with it, so either can update the other.
+
+## Build locally
+
+You need JDK 21 and the Android SDK with platform 37. Android Studio installs both.
+
+1. **Bundle uBlock Origin.** Download the latest `uBlock0_<version>.firefox.signed.xpi` from [the releases page](https://github.com/gorhill/uBlock/releases/latest). It is a zip file: extract it into `app/src/main/assets/extensions/ublock_origin/` so that `manifest.json` sits directly in that folder. The build stops with an explanation if this step is skipped. With `curl`, `jq` and `unzip`:
+
+   ```sh
+   url="$(curl -s https://api.github.com/repos/gorhill/uBlock/releases/latest \
+     | jq -r '.assets[] | select(.name | endswith(".firefox.signed.xpi")) | .browser_download_url')"
+   curl -L -o /tmp/ublock.xpi "$url"
+   rm -rf app/src/main/assets/extensions/ublock_origin
+   unzip -q /tmp/ublock.xpi -d app/src/main/assets/extensions/ublock_origin
+   ```
+
+2. **Build**: run `./gradlew assembleDebug` (Windows: `gradlew.bat assembleDebug`). The APKs appear in `app/build/outputs/apk/debug/`.
+
+3. **Signed release** (optional): set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS` (plus `ANDROID_KEY_PASSWORD` if it differs), then run `./gradlew assembleRelease`.
+
+## How the CI pipeline works
+
+`.github/workflows/build-apk.yml` runs on every push to `main`, on pull requests and on demand, on GitHub's free `ubuntu-latest` runners:
+
+1. Validates the Gradle wrapper against Gradle's published checksums.
+2. Sets up JDK 21 and restores the Gradle cache.
+3. Fetches uBlock Origin through the GitHub Releases API, preferring the Mozilla-signed Firefox package. It then checks the file against GitHub's SHA-256 digest, tests the archive, unpacks it into `app/src/main/assets/extensions/ublock_origin/`, and verifies that `manifest.json` has the add-on ID `uBlock0@raymondhill.net`, a valid manifest version, a version number and its default locale files.
+4. Decodes the signing key, if the secrets are set.
+5. Runs `./gradlew assembleDebug`, plus `./gradlew assembleRelease` when a key is present.
+6. Checks that every APK contains Gecko's native library for its CPU type and the uBlock Origin files, then renames the APKs `Kestrel-<version>-build<run>-<abi>-<type>.apk`.
+7. Uploads the arm64 APK as a direct download and the other CPU types as a zip, and writes a summary with uBlock Origin, GeckoView and APK sizes on the run page.
+
+Dependabot (`.github/dependabot.yml`) opens a pull request each week when GeckoView or another dependency has a new release. Each pull request is built before you merge it. GeckoView follows Firefox's release schedule, so these updates carry its security fixes.
+
+## Project structure
+
+```
+android-browser/
+├── .github/
+│   ├── dependabot.yml                  Weekly dependency and action updates
+│   └── workflows/build-apk.yml         Free APK build pipeline
+├── app/
+│   ├── build.gradle.kts                App module: SDK levels, signing, ABI splits, dependencies
+│   ├── proguard-rules.pro              R8 rules for release builds
+│   └── src/main/
+│       ├── AndroidManifest.xml         Browser intents, DeX/desktop windowing, downloads
+│       ├── assets/extensions/
+│       │   └── ublock_origin/          Filled by CI (git-ignored)
+│       ├── java/io/github/cng605568art/browser/
+│       │                               Kotlin sources (next phase)
+│       └── res/                        Theme, launcher icon, backup rules, file-provider paths
+├── gradle/
+│   ├── libs.versions.toml              Every dependency version in one place
+│   └── wrapper/                        Gradle wrapper (Gradle 9.9.4)
+├── build.gradle.kts                    Root build: plugin versions
+├── settings.gradle.kts                 Repositories (Google, Maven Central, maven.mozilla.org)
+└── gradle.properties                   Build performance settings
+```
+
+## Tech stack
+
+| Component | Version |
+| --- | --- |
+| GeckoView (stable channel, Firefox 162) | 162.0.20261204170453 |
+| Android Gradle Plugin | 9.5.3 |
+| Gradle | 9.9.4 |
+| Kotlin | 2.4.21 |
+| Jetpack Compose / Material 3 | 1.13.1 / 1.5.0 |
+| kotlinx.serialization / coroutines | 1.11.0 / 1.10.2 |
+| Android | min 8.0 (API 26), target API 36, compile API 37 |
+
+The app targets API 36 rather than 37 on purpose. Apps targeting Android 17 are blocked from the local network until the user grants a new runtime permission, which would break router admin pages, NAS dashboards and `localhost` development servers in a browser.
+
+The app adds no analytics, crash reporting or ad SDKs. The table above is its complete list of libraries.
+
+## Third-party software
+
+- **GeckoView** © Mozilla, [MPL 2.0](https://www.mozilla.org/MPL/2.0/).
+- **uBlock Origin** © Raymond Hill and contributors, [GPLv3](https://github.com/gorhill/uBlock/blob/master/LICENSE.txt). It is bundled unmodified from the official releases; its source code is at [github.com/gorhill/uBlock](https://github.com/gorhill/uBlock).

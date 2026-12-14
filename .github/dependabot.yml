@@ -1,0 +1,21 @@
+# Opens pull requests when GeckoView (security fixes every Firefox release), AndroidX,
+# Kotlin or the GitHub Actions used in CI publish new versions. Each pull request is
+# built by build-apk.yml before you merge it.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      androidx-and-kotlin:
+        patterns:
+          - "androidx.*"
+          - "org.jetbrains.kotlin*"
+          - "org.jetbrains.kotlinx*"
+          - "com.android.*"
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly

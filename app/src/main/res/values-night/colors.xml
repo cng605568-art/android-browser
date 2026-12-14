@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- True black so OLED pixels stay off while the first frame draws. -->
+    <color name="window_background">#000000</color>
+</resources>

@@ -1,0 +1,11 @@
+# Keep Unix line endings on scripts run by the Linux CI runner, even when committing from Windows.
+* text=auto eol=lf
+gradlew text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.jar binary
+*.png binary
+*.webp binary
+*.xpi binary

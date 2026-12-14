@@ -1,0 +1,237 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+  pull_request:
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      APP_NAME: Kestrel
+      UBLOCK_DIR: app/src/main/assets/extensions/ublock_origin
+      # Secrets cannot be tested in `if:` directly, so their presence is exposed as a flag.
+      HAS_SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v6
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Set up JDK 21 with Gradle cache
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Fetch and unpack uBlock Origin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          release="$(gh api repos/gorhill/uBlock/releases/latest)"
+          tag="$(jq -r '.tag_name' <<<"$release")"
+
+          # Prefer the Mozilla-signed Firefox package; fall back to the plain Firefox package.
+          asset="$(jq -c '
+            [.assets[] | select(.name | endswith(".firefox.signed.xpi"))]
+            + [.assets[] | select(.name | endswith(".firefox.xpi"))]
+            | first // empty' <<<"$release")"
+          if [ -z "$asset" ]; then
+            echo "::error::uBlock Origin release $tag has no Firefox .xpi. Assets found:"
+            jq -r '.assets[].name' <<<"$release"
+            exit 1
+          fi
+
+          name="$(jq -r '.name' <<<"$asset")"
+          url="$(jq -r '.browser_download_url' <<<"$asset")"
+          digest="$(jq -r '.digest // empty' <<<"$asset")"
+          xpi="$RUNNER_TEMP/$name"
+
+          curl --fail --silent --show-error --location --retry 3 --output "$xpi" "$url"
+
+          if [[ "$digest" == sha256:* ]]; then
+            echo "${digest#sha256:}  $xpi" | sha256sum --check --strict
+          else
+            echo "::warning::GitHub lists no SHA-256 digest for $name, so the checksum was not compared."
+          fi
+
+          unzip -tq "$xpi"
+          rm -rf "$UBLOCK_DIR"
+          mkdir -p "$UBLOCK_DIR"
+          unzip -q "$xpi" -d "$UBLOCK_DIR"
+
+          manifest="$UBLOCK_DIR/manifest.json"
+          jq -e . "$manifest" > /dev/null
+          gecko_id="$(jq -r '.browser_specific_settings.gecko.id // .applications.gecko.id // empty' "$manifest")"
+          manifest_version="$(jq -r '.manifest_version // empty' "$manifest")"
+          version="$(jq -r '.version // empty' "$manifest")"
+          default_locale="$(jq -r '.default_locale // empty' "$manifest")"
+
+          if [ "$gecko_id" != "uBlock0@raymondhill.net" ]; then
+            echo "::error::Unexpected add-on ID '$gecko_id' in manifest.json"
+            exit 1
+          fi
+          if [[ ! "$manifest_version" =~ ^[23]$ ]]; then
+            echo "::error::Unexpected manifest_version '$manifest_version'"
+            exit 1
+          fi
+          if [ -z "$version" ]; then
+            echo "::error::manifest.json has no version"
+            exit 1
+          fi
+          if [ -n "$default_locale" ] && [ ! -f "$UBLOCK_DIR/_locales/$default_locale/messages.json" ]; then
+            echo "::error::manifest.json names default_locale '$default_locale' but its messages.json is missing"
+            exit 1
+          fi
+
+          echo "UBLOCK_VERSION=$version" >> "$GITHUB_ENV"
+          {
+            echo "### uBlock Origin $version"
+            echo ""
+            echo "Release \`$tag\` · asset \`$name\` · add-on ID \`$gecko_id\` · manifest v$manifest_version"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Decode release signing key
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+
+          keystore="$RUNNER_TEMP/release-signing.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 --decode > "$keystore"
+
+          alias="$ANDROID_KEY_ALIAS"
+          if [ -z "$alias" ]; then
+            # No alias secret: use the first private key in the keystore.
+            alias="$(keytool -list -keystore "$keystore" -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+              | awk -F', ' '/PrivateKeyEntry/ { print $1; exit }')"
+          fi
+          if [ -z "$alias" ]; then
+            echo "::error::No private key found in ANDROID_KEYSTORE_BASE64."
+            exit 1
+          fi
+
+          echo "ANDROID_KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=$alias" >> "$GITHUB_ENV"
+
+      - name: Build debug APKs
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Build signed release APKs
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
+
+      - name: Check and rename APKs
+        run: |
+          set -euo pipefail
+
+          version_name="$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)"
+          gecko_version="$(sed -n 's/^geckoview = "\(.*\)"$/\1/p' gradle/libs.versions.toml)"
+          mkdir -p dist
+
+          {
+            echo "### APKs"
+            echo ""
+            echo "GeckoView \`$gecko_version\` · version $version_name (build $GITHUB_RUN_NUMBER)"
+            echo ""
+            echo "| File | Size |"
+            echo "| --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          for type in debug release; do
+            dir="app/build/outputs/apk/$type"
+            [ -d "$dir" ] || continue
+            for apk in "$dir"/*.apk; do
+              abi="$(basename "$apk" | sed -E "s/^app-(.+)-$type(-unsigned)?\.apk$/\1/")"
+              contents="$(unzip -Z1 "$apk")"
+              for required in \
+                "lib/$abi/libxul.so" \
+                "assets/extensions/ublock_origin/manifest.json" \
+                "assets/extensions/ublock_origin/_locales/en/messages.json"; do
+                if ! grep -qxF "$required" <<<"$contents"; then
+                  echo "::error::$(basename "$apk") is missing $required"
+                  exit 1
+                fi
+              done
+
+              out="dist/$APP_NAME-$version_name-build$GITHUB_RUN_NUMBER-$abi-$type.apk"
+              cp "$apk" "$out"
+              size="$(du -h "$out" | cut -f1)"
+              echo "| \`$(basename "$out")\` | $size |" >> "$GITHUB_STEP_SUMMARY"
+
+              key="$(echo "${type}_${abi}" | tr '[:lower:]-' '[:upper:]_')"
+              echo "APK_${key}=$out" >> "$GITHUB_ENV"
+            done
+          done
+
+      - name: Upload debug APK (arm64-v8a, most phones, tablets and DeX)
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.APK_DEBUG_ARM64_V8A }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload debug APKs (armeabi-v7a and x86_64)
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.APP_NAME }}-debug-other-ABIs-build${{ github.run_number }}
+          path: |
+            ${{ env.APK_DEBUG_ARMEABI_V7A }}
+            ${{ env.APK_DEBUG_X86_64 }}
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload signed release APK (arm64-v8a)
+        if: env.HAS_SIGNING_KEY == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.APK_RELEASE_ARM64_V8A }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload signed release APKs (armeabi-v7a and x86_64)
+        if: env.HAS_SIGNING_KEY == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.APP_NAME }}-release-other-ABIs-build${{ github.run_number }}
+          path: |
+            ${{ env.APK_RELEASE_ARMEABI_V7A }}
+            ${{ env.APK_RELEASE_X86_64 }}
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
