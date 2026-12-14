@@ -186,6 +186,11 @@ jobs:
                 fi
               done
 
+              echo "::group::Largest entries in $(basename "$apk") (bytes on disk, compression method)"
+              unzip -v "$apk" | awk 'NR > 3 && $2 ~ /^(Stored|Defl:.)$/ { printf "%12d  %-8s %s\n", $3, $2, $8 }' \
+                | sort -rn | head -12
+              echo "::endgroup::"
+
               out="dist/$APP_NAME-$version_name-build$GITHUB_RUN_NUMBER-$abi-$type.apk"
               cp "$apk" "$out"
               size="$(du -h "$out" | cut -f1)"
