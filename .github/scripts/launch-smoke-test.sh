@@ -13,20 +13,32 @@ adb logcat -c
 
 adb shell am start -W -n "$package/.MainActivity"
 sleep 20
+adb exec-out screencap -p > "$log_dir/start.png"
 # A real page, through an http(s) VIEW intent like links from other apps.
 adb shell am start -W -a android.intent.action.VIEW -d "https://example.com" "$package"
 sleep 20
+adb exec-out screencap -p > "$log_dir/page.png"
 
 adb logcat -d -v time > "$log_dir/logcat.txt"
-adb exec-out screencap -p > "$log_dir/screen.png"
 pid="$(adb shell pidof "$package" | tr -d '\r')"
 
 echo "::group::Crash reports"
 grep -n -A 60 "FATAL EXCEPTION" "$log_dir/logcat.txt" || echo "No FATAL EXCEPTION in the log."
 echo "::endgroup::"
 echo "::group::Browser and GeckoView log"
-grep -E "AndroidRuntime|$package|GeckoView|GeckoRuntime|Gecko |WebExtension|E/" "$log_dir/logcat.txt" | tail -300
+# Every process of the app (main, content, GPU) logs with the package name or a Gecko tag.
+pids="$(adb shell ps -A -o PID,NAME | awk -v p="$package" '$2 ~ "^"p {print $1}' | paste -sd'|')"
+if [ -n "$pids" ]; then
+  grep -E "\( *($pids)\)" "$log_dir/logcat.txt" | grep -vE " [VD]/" | tail -400
+else
+  grep -E "Gecko|$package" "$log_dir/logcat.txt" | tail -400
+fi
 echo "::endgroup::"
+for shot in start page; do
+  echo "::group::Screenshot $shot (base64 PNG)"
+  echo "SCREENSHOT-$shot $(base64 -w0 "$log_dir/$shot.png")"
+  echo "::endgroup::"
+done
 
 if grep -q "FATAL EXCEPTION" "$log_dir/logcat.txt"; then
   echo "::error::The browser crashed. See 'Crash reports' above."

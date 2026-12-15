@@ -16,29 +16,48 @@ import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSiz
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.cng605568art.browser.core.CrashReports
 import io.github.cng605568art.browser.input.KeyboardShortcutHandler
+import io.github.cng605568art.browser.settings.BrowserSettings
 import io.github.cng605568art.browser.ui.BrowserScreen
 import io.github.cng605568art.browser.ui.BrowserUiController
 import io.github.cng605568art.browser.ui.Screen
+import io.github.cng605568art.browser.ui.screens.PreviousCrashDialog
+import io.github.cng605568art.browser.ui.screens.StartupFailureScreen
 import io.github.cng605568art.browser.ui.theme.BrowserTheme
 import io.github.cng605568art.browser.ui.theme.isDarkTheme
 
 class MainActivity : ComponentActivity() {
 
-    private val container: AppContainer
-        get() = (application as BrowserApplication).container
+    private val app: BrowserApplication
+        get() = application as BrowserApplication
 
-    private lateinit var ui: BrowserUiController
+    private val container: AppContainer
+        get() = app.container
+
+    /** Null when the browser failed to start and only the error screen is shown. */
+    private var ui: BrowserUiController? = null
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        ui = BrowserUiController(container)
+        val startupFailure = app.startupFailure
+        if (startupFailure != null) {
+            setContent {
+                BrowserTheme(BrowserSettings()) { StartupFailureScreen(startupFailure, onClose = ::finish) }
+            }
+            return
+        }
+        val controller = BrowserUiController(container)
+        ui = controller
 
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
@@ -55,10 +74,17 @@ class MainActivity : ComponentActivity() {
             BrowserTheme(settings) {
                 BrowserScreen(
                     container = container,
-                    ui = ui,
+                    ui = controller,
                     widthSizeClass = calculateWindowSizeClass(this).widthSizeClass,
                     onFullscreenChange = ::setFullscreen,
                 )
+                var previousCrash by remember { mutableStateOf(CrashReports.read(this@MainActivity)) }
+                previousCrash?.let { report ->
+                    PreviousCrashDialog(report) {
+                        CrashReports.clear(this@MainActivity)
+                        previousCrash = null
+                    }
+                }
             }
         }
 
@@ -68,13 +94,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleIntent(intent)
+        if (ui != null) handleIntent(intent)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val controller = ui ?: return super.dispatchKeyEvent(event)
         val action = KeyboardShortcutHandler.resolve(event)
         if (action != null) {
-            ui.perform(action)
+            controller.perform(action)
             return true
         }
         return super.dispatchKeyEvent(event)
@@ -83,12 +110,12 @@ class MainActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         // DeX and desktop windows change density and size without recreating the activity.
-        container.runtime.configurationChanged(newConfig)
+        if (ui != null) container.runtime.configurationChanged(newConfig)
     }
 
     override fun onStop() {
         super.onStop()
-        container.flush()
+        if (ui != null) container.flush()
     }
 
     private fun setFullscreen(fullscreen: Boolean) {
@@ -102,6 +129,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent) {
+        val controller = checkNotNull(ui)
         when (intent.action) {
             Intent.ACTION_VIEW -> {
                 val data = intent.data ?: return
@@ -110,19 +138,19 @@ class MainActivity : ComponentActivity() {
                 when {
                     isAddon -> {
                         container.extensions.installFromFile(data)
-                        ui.openScreen(Screen.ADDONS)
+                        controller.openScreen(Screen.ADDONS)
                     }
-                    data.scheme == "http" || data.scheme == "https" -> ui.openExternalUrl(data.toString())
+                    data.scheme == "http" || data.scheme == "https" -> controller.openExternalUrl(data.toString())
                     else -> container.messages.show("This browser can't open ${data.scheme}: links.")
                 }
             }
             Intent.ACTION_WEB_SEARCH -> {
-                intent.getStringExtra(SearchManager.QUERY)?.takeIf { it.isNotBlank() }?.let(ui::openInput)
+                intent.getStringExtra(SearchManager.QUERY)?.takeIf { it.isNotBlank() }?.let(controller::openInput)
             }
             Intent.ACTION_SEND -> {
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() } ?: return
                 val matcher = Patterns.WEB_URL.matcher(text)
-                ui.openInput(if (matcher.find()) matcher.group() else text)
+                controller.openInput(if (matcher.find()) matcher.group() else text)
             }
         }
     }
