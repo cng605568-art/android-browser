@@ -120,9 +120,11 @@ You need JDK 21 and the Android SDK with platform 37. Android Studio installs bo
 2. Sets up JDK 21 and restores the Gradle cache.
 3. Fetches uBlock Origin through the GitHub Releases API, preferring the Mozilla-signed Firefox package. It then checks the file against GitHub's SHA-256 digest, tests the archive, unpacks it into `app/src/main/assets/extensions/ublock_origin/`, and verifies that `manifest.json` has the add-on ID `uBlock0@raymondhill.net`, a valid manifest version, a version number and its default locale files.
 4. Decodes the signing key, if the secrets are set.
-5. Runs `./gradlew assembleDebug`, plus `./gradlew assembleRelease` when a key is present.
-6. Checks that every APK contains Gecko's native library for its CPU type and the uBlock Origin files, then renames the APKs `Kestrel-<version>-build<run>-<abi>-<type>.apk`.
-7. Uploads the arm64 APK as a direct download and the other CPU types as a zip, and writes a summary with uBlock Origin, GeckoView and APK sizes on the run page.
+5. Compiles every regular expression in the app with ICU, the regex engine Android uses (`.github/scripts/check-regex-icu.py`). Desktop Java accepts some patterns that Android rejects at runtime, so JVM tools can't catch these.
+6. Runs `./gradlew assembleDebug`, plus `./gradlew assembleRelease` when a key is present.
+7. Checks that every APK contains Gecko's native library for its CPU type and the uBlock Origin files, then renames the APKs `Kestrel-<version>-build<run>-<abi>-<type>.apk`.
+8. Uploads the arm64 APK as a direct download and the other CPU types as a zip, and writes a summary with uBlock Origin, GeckoView and APK sizes on the run page.
+9. Boots an Android 15 emulator, installs the x86_64 APK, opens the browser and loads a web page (`.github/scripts/launch-smoke-test.sh`). The run fails if the app crashes or stops, and the log shows the crash's stack trace, the browser's own log and screenshots. The APKs are uploaded before this step, so it doesn't delay downloads.
 
 Dependabot (`.github/dependabot.yml`) opens a pull request each week when GeckoView or another dependency has a new release. Each pull request is built before you merge it. GeckoView follows Firefox's release schedule, so these updates carry its security fixes.
 
@@ -178,6 +180,8 @@ android-browser/
 The app targets API 36 rather than 37 on purpose. Apps targeting Android 17 are blocked from the local network until the user grants a new runtime permission, which would break router admin pages, NAS dashboards and `localhost` development servers in a browser.
 
 The app adds no analytics, crash reporting or ad SDKs. The table above is its complete list of libraries.
+
+If the browser crashes, it saves the error details in its private storage and offers them on the next launch with **Copy** and **Share** buttons. If it can't start at all, it shows the details instead of closing. Nothing is sent anywhere unless you send it yourself.
 
 ## Verify an APK
 
