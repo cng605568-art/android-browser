@@ -165,8 +165,9 @@ class SearchEngineManager(
     companion object {
         const val DEFAULT_ID = "duckduckgo"
 
-        private val optionalParameter = Regex("\\{[A-Za-z:]+\\?}")
-        private val requiredParameter = Regex("\\{[A-Za-z:]+}")
+        // Android's ICU regex engine rejects an unescaped '}', unlike desktop Java.
+        private val optionalParameter = Regex("\\{[A-Za-z:]+\\?\\}")
+        private val requiredParameter = Regex("\\{[A-Za-z:]+\\}")
 
         val builtIn = listOf(
             SearchEngine("startpage", "Startpage", "https://www.startpage.com/sp/search?query=%s", isCustom = false),

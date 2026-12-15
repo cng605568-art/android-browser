@@ -141,6 +141,9 @@ jobs:
           echo "ANDROID_KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
           echo "ANDROID_KEY_ALIAS=$alias" >> "$GITHUB_ENV"
 
+      - name: Check regex patterns with Android's ICU engine
+        run: python3 .github/scripts/check-regex-icu.py app/src/main/java
+
       - name: Build debug APKs
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
