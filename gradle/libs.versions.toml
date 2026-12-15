@@ -1,6 +1,6 @@
 [versions]
 agp = "9.5.3"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 
 # Stable channel from https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/
 # Format: <major>.<minor>.<build id>. Dependabot proposes new releases weekly.
@@ -12,8 +12,8 @@ androidx-lifecycle = "2.11.0"
 compose = "1.13.1"
 compose-material3 = "1.5.0"
 
-kotlinx-coroutines = "1.10.2"
-kotlinx-serialization = "1.11.0"
+kotlinx-coroutines = "1.11.0"
+kotlinx-serialization = "1.13.0"
 
 [libraries]
 geckoview = { module = "org.mozilla.geckoview:geckoview", version.ref = "geckoview" }
