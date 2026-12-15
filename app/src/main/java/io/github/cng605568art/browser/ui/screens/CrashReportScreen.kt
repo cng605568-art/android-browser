@@ -41,8 +41,8 @@ fun StartupFailureScreen(report: String, onClose: () -> Unit) {
         title = "Kestrel couldn't start",
         onBack = onClose,
         actions = {
-            ToolbarButton(BrowserIcons.Copy, "Copy error details") { copyReport(context, report) }
-            ToolbarButton(BrowserIcons.Share, "Share error details") { shareReport(context, report) }
+            ToolbarButton(BrowserIcons.Copy, "Copy error details", onClick = { copyReport(context, report) })
+            ToolbarButton(BrowserIcons.Share, "Share error details", onClick = { shareReport(context, report) })
         },
     ) {
         Column(
