@@ -34,9 +34,14 @@ else
   grep -E "Gecko|$package" "$log_dir/logcat.txt" | tail -400
 fi
 echo "::endgroup::"
+# Screenshots go into the log as base64 JPEG in short lines, so they survive log truncation.
 for shot in start page; do
-  echo "::group::Screenshot $shot (base64 PNG)"
-  echo "SCREENSHOT-$shot $(base64 -w0 "$log_dir/$shot.png")"
+  image="$log_dir/$shot.png"
+  if command -v convert > /dev/null; then
+    convert "$image" -quality 60 "$log_dir/$shot.jpg" && image="$log_dir/$shot.jpg"
+  fi
+  echo "::group::Screenshot $shot ($(basename "$image"), base64)"
+  base64 -w 1000 "$image" | sed "s/^/SHOT-$shot /"
   echo "::endgroup::"
 done
 
