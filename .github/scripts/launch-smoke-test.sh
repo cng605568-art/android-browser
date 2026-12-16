@@ -43,19 +43,18 @@ fail() {
   failures=$((failures + 1))
 }
 
-# Taps the on-screen element whose accessibility attribute ($1: text or content-desc) is $2.
-tap_node() {
+# Prints the centre of the on-screen element whose attribute ($1: text or content-desc) is $2.
+find_node() {
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
   adb pull /sdcard/ui.xml "$log_dir/ui.xml" > /dev/null 2>&1
-  local point x y
-  point="$(python3 - "$log_dir/ui.xml" "$1" "$2" <<'PY'
+  python3 - "$log_dir/ui.xml" "$1" "$2" <<'PY'
 import re
 import sys
 import xml.etree.ElementTree as ET
 
 path, attribute, value = sys.argv[1:4]
 try:
-    nodes = ET.parse(path).iter("node")
+    nodes = list(ET.parse(path).iter("node"))
 except (ET.ParseError, FileNotFoundError):
     nodes = []
 for node in nodes:
@@ -64,7 +63,26 @@ for node in nodes:
         print((x1 + x2) // 2, (y1 + y2) // 2)
         break
 PY
-)"
+}
+
+# Slow CI emulators sometimes report their own apps (the launcher) as not responding; that
+# dialog would cover the browser. Answer "Wait" so the walkthrough can go on.
+dismiss_system_dialogs() {
+  local point x y
+  point="$(find_node text "Wait")"
+  if [ -n "$point" ]; then
+    echo "Dismissing an emulator 'not responding' dialog"
+    read -r x y <<< "$point"
+    adb shell input tap "$x" "$y"
+    sleep 2
+  fi
+}
+
+# Taps the on-screen element whose attribute ($1: text or content-desc) is $2.
+tap_node() {
+  local point x y
+  dismiss_system_dialogs
+  point="$(find_node "$1" "$2")"
   if [ -z "$point" ]; then
     echo "No element with $1=\"$2\" on screen"
     return 1
@@ -74,6 +92,8 @@ PY
 }
 
 adb install -r -g "$apk"
+# System "app isn't responding" dialogs (from the emulator's own apps) would block the screen.
+adb shell settings put global hide_error_dialogs 1
 adb logcat -c
 
 adb shell am start -W -n "$package/.MainActivity"
@@ -111,6 +131,7 @@ sleep 2
 # Sign in on a test page and save the password.
 open_url "$site/login.html"
 sleep 8
+dismiss_system_dialogs
 adb shell input tap 540 300
 sleep 2
 # Pauses let the page take each input before the next key arrives.
@@ -141,6 +162,7 @@ fi
 # A site asks to send notifications, is allowed, and shows one.
 open_url "$site/notify.html"
 sleep 6
+dismiss_system_dialogs
 adb shell input tap 540 1100
 sleep 3
 shot notification-prompt
