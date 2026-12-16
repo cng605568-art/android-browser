@@ -54,6 +54,23 @@ object BrowserIcons {
     val Restore = line("Reopen closed tab", "M3 12A9 9 0 1 0 6 5.3L3 8 M3 3V8H8")
     val Info = line("Information", circle(12f, 12f, 9.5f) + " M12 16V11.5 M12 8H12.01")
     val More = filled("More", circle(12f, 5f, 1.75f) + " " + circle(12f, 12f, 1.75f) + " " + circle(12f, 19f, 1.75f))
+    val History = line("History", circle(12f, 12f, 9.5f) + " M12 7V12L15.5 14")
+    val Private = line(
+        "Private",
+        "M2.5 8.5C2.5 7.4 3.4 6.5 4.5 6.5H19.5C20.6 6.5 21.5 7.4 21.5 8.5V10.5C21.5 14.4 18.9 17.5 15.5 17.5C13.9 17.5 12.8 16.4 12 15C11.2 16.4 10.1 17.5 8.5 17.5C5.1 17.5 2.5 14.4 2.5 10.5Z" +
+            " M6.5 11.5H9.5 M14.5 11.5H17.5",
+    )
+    val Reader = line("Reader view", "M2.5 5.5C5 4.5 9 4.3 12 6.5C15 4.3 19 4.5 21.5 5.5V19C19 18 15 17.8 12 20C9 17.8 5 18 2.5 19Z M12 6.5V20")
+    val Key = line("Password", circle(7.5f, 15.5f, 4.5f) + " M10.7 12.3L20.5 2.5 M16 7L19 10 M18.5 4.5L21 7")
+    val Eye = line("Show", "M2 12C4.5 7.3 8 5 12 5C16 5 19.5 7.3 22 12C19.5 16.7 16 19 12 19C8 19 4.5 16.7 2 12Z " + circle(12f, 12f, 3f))
+    val EyeOff = line(
+        "Hide",
+        "M2 12C4.5 7.3 8 5 12 5C16 5 19.5 7.3 22 12C19.5 16.7 16 19 12 19C8 19 4.5 16.7 2 12Z " + circle(12f, 12f, 3f) + " M3 3L21 21",
+    )
+    val ChevronUp = line("Previous", "M18 15L12 9L6 15")
+    val ChevronDown = line("Next", "M6 9L12 15L18 9")
+    val Notifications = line("Notifications", "M6 9A6 6 0 0 1 18 9V14L20 17H4L6 14Z M10 20.5H14")
+    val Permissions = line("Site permissions", "M12 2.5L20 5.5V11.5C20 16.2 16.6 20.1 12 21.5C7.4 20.1 4 16.2 4 11.5V5.5Z M8.5 12L11 14.5L15.5 10")
 
     private const val STAR =
         "M12 2.5L14.94 8.46L21.5 9.41L16.75 14.04L17.87 20.58L12 17.5L6.13 20.58L7.25 14.04L2.5 9.41L9.06 8.46Z"

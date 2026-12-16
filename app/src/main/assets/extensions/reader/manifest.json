@@ -1,0 +1,30 @@
+{
+  "manifest_version": 2,
+  "name": "Kestrel reader view",
+  "description": "Kestrel's built-in reader view, using Mozilla's Readability library.",
+  "version": "1.0.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "reader@kestrel-browser"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["readability/Readability-readerable.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": false
+  },
+  "permissions": [
+    "geckoViewAddons",
+    "mozillaAddons",
+    "nativeMessaging",
+    "nativeMessagingFromContent",
+    "storage",
+    "<all_urls>"
+  ]
+}

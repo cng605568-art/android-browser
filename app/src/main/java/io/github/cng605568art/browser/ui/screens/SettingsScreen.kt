@@ -157,6 +157,42 @@ fun SettingsScreen(container: AppContainer, ui: BrowserUiController) {
             }
             Hairline()
 
+            SectionHeader("Passwords")
+            val savedCount = container.logins.vault.collectAsStateWithLifecycle().value?.logins?.size
+            SettingRow(
+                title = "Saved passwords",
+                subtitle = when (savedCount) {
+                    null -> "Encrypted on this device"
+                    1 -> "1 password, encrypted on this device"
+                    else -> "$savedCount passwords, encrypted on this device"
+                },
+                icon = BrowserIcons.Key,
+                onClick = { ui.openScreen(Screen.PASSWORDS) },
+            )
+            SettingRow(
+                title = "Offer to save passwords",
+                subtitle = "Ask after you sign in to a site",
+                onClick = { container.settings.update { it.copy(offerToSavePasswords = !it.offerToSavePasswords) } },
+                trailing = {
+                    Switch(
+                        checked = settings.offerToSavePasswords,
+                        onCheckedChange = { value -> container.settings.update { it.copy(offerToSavePasswords = value) } },
+                    )
+                },
+            )
+            SettingRow(
+                title = "Fill in saved passwords",
+                subtitle = "On sign-in forms of the site each password belongs to",
+                onClick = { container.settings.update { it.copy(autofillPasswords = !it.autofillPasswords) } },
+                trailing = {
+                    Switch(
+                        checked = settings.autofillPasswords,
+                        onCheckedChange = { value -> container.settings.update { it.copy(autofillPasswords = value) } },
+                    )
+                },
+            )
+            Hairline()
+
             SectionHeader("Privacy and security")
             SettingRow(
                 title = "HTTPS-only mode",
@@ -171,17 +207,30 @@ fun SettingsScreen(container: AppContainer, ui: BrowserUiController) {
                 },
             )
             SettingRow(
+                title = "History",
+                subtitle = "Pages you visited in normal tabs",
+                icon = BrowserIcons.History,
+                onClick = { ui.openScreen(Screen.HISTORY) },
+            )
+            SettingRow(
+                title = "Site permissions",
+                subtitle = "Location, notifications and other access you allowed or blocked",
+                icon = BrowserIcons.Permissions,
+                onClick = { ui.openScreen(Screen.SITE_PERMISSIONS) },
+            )
+            SettingRow(
                 title = "Clear browsing data",
-                subtitle = "Cookies, site storage, cache and site permissions",
+                subtitle = "History, cookies, site storage, cache and site permissions",
                 icon = BrowserIcons.Delete,
                 onClick = {
                     container.prompts.confirm(
                         title = "Clear browsing data?",
-                        message = "You'll be signed out of websites. Bookmarks, tabs and settings are kept.",
+                        message = "You'll be signed out of websites. Bookmarks, saved passwords, tabs and settings are kept.",
                         confirmLabel = "Clear",
                         destructive = true,
                     ) { confirmed ->
                         if (!confirmed) return@confirm
+                        container.history.deleteSince(0L)
                         container.runtime.storageController.clearData(StorageController.ClearFlags.ALL).accept(
                             { report("Browsing data cleared") },
                             { error -> report("Couldn't clear data: ${error?.message}") },

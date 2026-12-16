@@ -24,6 +24,8 @@ data class TabState(
     val fullscreen: Boolean = false,
     /** The content process crashed or was killed by Android to free memory. */
     val crashed: Boolean = false,
+    /** The page looks like an article that reader view can show. */
+    val readerable: Boolean = false,
 )
 
 class Tab internal constructor(
@@ -32,6 +34,8 @@ class Tab internal constructor(
     initialState: TabState,
     /** The tab that opened this one, selected again if this tab is closed right away. */
     val openerId: Long?,
+    /** Private tabs keep no history and are never saved; Gecko forgets their data when the last one closes. */
+    val isPrivate: Boolean,
 ) {
     private val mutableState = MutableStateFlow(initialState)
     val state: StateFlow<TabState> = mutableState.asStateFlow()
@@ -72,6 +76,7 @@ internal data class ClosedTab(
     val desktopMode: Boolean,
     val sessionState: GeckoSession.SessionState?,
     val index: Int,
+    val isPrivate: Boolean,
 )
 
 /** A long-press on a link, image or media element in a page. */

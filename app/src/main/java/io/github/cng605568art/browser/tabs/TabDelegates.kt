@@ -94,6 +94,7 @@ internal class TabDelegates(
 
     override fun onTitleChange(session: GeckoSession, title: String?) {
         tab.update { it.copy(title = title.orEmpty()) }
+        repository.onTitleChange(tab, title.orEmpty())
         repository.requestSave()
     }
 

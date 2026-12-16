@@ -6,12 +6,16 @@ import android.content.Context
 import android.content.Intent
 import io.github.cng605568art.browser.core.UserMessages
 import io.github.cng605568art.browser.core.Urls
+import io.github.cng605568art.browser.passwords.LoginStore
+import io.github.cng605568art.browser.settings.SettingsRepository
 import java.util.concurrent.atomic.AtomicBoolean
 import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.Autocomplete
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSession.PromptDelegate.AlertPrompt
 import org.mozilla.geckoview.GeckoSession.PromptDelegate.AuthPrompt
+import org.mozilla.geckoview.GeckoSession.PromptDelegate.AutocompleteRequest
 import org.mozilla.geckoview.GeckoSession.PromptDelegate.BasePrompt
 import org.mozilla.geckoview.GeckoSession.PromptDelegate.BeforeUnloadPrompt
 import org.mozilla.geckoview.GeckoSession.PromptDelegate.ButtonPrompt
@@ -26,11 +30,16 @@ import org.mozilla.geckoview.GeckoSession.PromptDelegate.RepostConfirmPrompt
 import org.mozilla.geckoview.GeckoSession.PromptDelegate.SharePrompt
 import org.mozilla.geckoview.GeckoSession.PromptDelegate.TextPrompt
 
-/** Turns Gecko's page dialogs (alert, confirm, <select>, date pickers, file inputs…) into [UiPrompt]s. */
+/**
+ * Turns Gecko's page dialogs (alert, confirm, <select>, date pickers, file inputs, saving and
+ * choosing passwords…) into [UiPrompt]s.
+ */
 class GeckoPromptDelegate(
     private val context: Context,
     private val controller: PromptController,
     private val messages: UserMessages,
+    private val logins: LoginStore,
+    private val settings: SettingsRepository,
 ) : GeckoSession.PromptDelegate {
 
     override fun onAlertPrompt(session: GeckoSession, prompt: AlertPrompt): GeckoResult<PromptResponse>? =
@@ -186,6 +195,69 @@ class GeckoPromptDelegate(
         } catch (e: ActivityNotFoundException) {
             messages.show("No app is available to share with.")
             GeckoResult.fromValue(prompt.confirm(SharePrompt.Result.FAILURE))
+        }
+    }
+
+    override fun onLoginSave(
+        session: GeckoSession,
+        request: AutocompleteRequest<Autocomplete.LoginSaveOption>,
+    ): GeckoResult<PromptResponse>? {
+        val login = request.options.firstOrNull()?.value ?: return GeckoResult.fromValue(request.dismiss())
+        if (!settings.current.offerToSavePasswords || logins.isNeverSaved(login.origin)) {
+            return GeckoResult.fromValue(request.dismiss())
+        }
+        val existing = logins.existing(login.origin, login.username)
+        // The same login, unchanged: nothing to ask.
+        if (existing != null && existing.password == login.password) return GeckoResult.fromValue(request.dismiss())
+        val site = Urls.siteKey(login.origin) ?: login.origin
+        return present(request, { it as? AutocompleteRequest<*> }) { current, finish ->
+            UiPrompt.LoginSave(
+                site = site,
+                initialUsername = login.username,
+                initialPassword = login.password,
+                isUpdate = existing != null,
+                onSave = { username, password ->
+                    val edited = Autocomplete.LoginEntry.Builder()
+                        .guid(login.guid)
+                        .origin(login.origin)
+                        .formActionOrigin(login.formActionOrigin)
+                        .httpRealm(login.httpRealm)
+                        .username(username)
+                        .password(password)
+                        .build()
+                    // Gecko then hands the confirmed login to LoginStorageDelegate.onLoginSave.
+                    finish(current.confirm(Autocomplete.LoginSaveOption(edited)))
+                },
+                onNever = {
+                    logins.neverSave(login.origin)
+                    finish(current.dismiss())
+                },
+                onDismiss = { finish(current.dismiss()) },
+            )
+        }
+    }
+
+    override fun onLoginSelect(
+        session: GeckoSession,
+        request: AutocompleteRequest<Autocomplete.LoginSelectOption>,
+    ): GeckoResult<PromptResponse>? {
+        val options = request.options.toList()
+        if (options.isEmpty()) return GeckoResult.fromValue(request.dismiss())
+        val site = Urls.siteKey(options.first().value.origin) ?: options.first().value.origin
+        val labels = options.map { option ->
+            when {
+                option.hint and Autocomplete.SelectOption.Hint.GENERATED != 0 -> "Use a new strong password"
+                option.value.username.isEmpty() -> "Saved password (no username)"
+                else -> option.value.username
+            }
+        }
+        return present(request, { it as? AutocompleteRequest<*> }) { current, finish ->
+            UiPrompt.LoginSelect(
+                site = site,
+                options = labels,
+                onSelect = { index -> finish(current.confirm(options[index])) },
+                onDismiss = { finish(current.dismiss()) },
+            )
         }
     }
 

@@ -14,6 +14,12 @@ enum class ShortcutAction {
     HARD_RELOAD,
     BACK,
     FORWARD,
+    NEW_PRIVATE_TAB,
+    FIND_IN_PAGE,
+    FIND_NEXT,
+    FIND_PREVIOUS,
+    HISTORY,
+    READER_VIEW,
 }
 
 /**
@@ -35,6 +41,19 @@ object KeyboardShortcutHandler {
                 ctrl && !alt -> ShortcutAction.NEW_TAB
                 else -> null
             }
+            KeyEvent.KEYCODE_P -> if (ctrl && shift && !alt) ShortcutAction.NEW_PRIVATE_TAB else null
+            KeyEvent.KEYCODE_F -> if (ctrl && !shift && !alt) ShortcutAction.FIND_IN_PAGE else null
+            KeyEvent.KEYCODE_G -> when {
+                ctrl && !alt && shift -> ShortcutAction.FIND_PREVIOUS
+                ctrl && !alt -> ShortcutAction.FIND_NEXT
+                else -> null
+            }
+            KeyEvent.KEYCODE_F3 -> when {
+                ctrl || alt -> null
+                shift -> ShortcutAction.FIND_PREVIOUS
+                else -> ShortcutAction.FIND_NEXT
+            }
+            KeyEvent.KEYCODE_H -> if (ctrl && !shift && !alt) ShortcutAction.HISTORY else null
             KeyEvent.KEYCODE_W -> if (ctrl && !shift && !alt) ShortcutAction.CLOSE_TAB else null
             KeyEvent.KEYCODE_TAB -> when {
                 ctrl && !alt && shift -> ShortcutAction.PREVIOUS_TAB
@@ -45,6 +64,7 @@ object KeyboardShortcutHandler {
             KeyEvent.KEYCODE_PAGE_UP -> if (ctrl && !shift && !alt) ShortcutAction.PREVIOUS_TAB else null
             KeyEvent.KEYCODE_L -> if (ctrl && !shift && !alt) ShortcutAction.FOCUS_ADDRESS_BAR else null
             KeyEvent.KEYCODE_R -> when {
+                ctrl && alt && !shift -> ShortcutAction.READER_VIEW
                 ctrl && !alt && shift -> ShortcutAction.HARD_RELOAD
                 ctrl && !alt -> ShortcutAction.RELOAD
                 else -> null
@@ -59,8 +79,9 @@ object KeyboardShortcutHandler {
             else -> null
         } ?: return null
 
-        // Holding Ctrl+Tab keeps cycling; holding Ctrl+T must not open a stack of tabs.
-        val repeatable = action == ShortcutAction.NEXT_TAB || action == ShortcutAction.PREVIOUS_TAB
+        // Holding Ctrl+Tab or F3 keeps going; holding Ctrl+T must not open a stack of tabs.
+        val repeatable = action == ShortcutAction.NEXT_TAB || action == ShortcutAction.PREVIOUS_TAB ||
+            action == ShortcutAction.FIND_NEXT || action == ShortcutAction.FIND_PREVIOUS
         return if (repeated && !repeatable) null else action
     }
 }

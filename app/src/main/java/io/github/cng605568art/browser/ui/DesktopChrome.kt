@@ -55,10 +55,12 @@ import androidx.compose.material3.DropdownMenuItem
 fun TabStrip(
     tabs: List<Tab>,
     selectedId: Long?,
+    private: Boolean,
     onSelect: (Tab) -> Unit,
     onClose: (Tab) -> Unit,
     onTogglePin: (Tab) -> Unit,
     onNewTab: () -> Unit,
+    onTogglePrivate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -78,9 +80,12 @@ fun TabStrip(
     ) {
         val pinnedCount = tabs.count { it.state.value.pinned }
         val unpinnedCount = (tabs.size - pinnedCount).coerceAtLeast(1)
-        val available = maxWidth - NEW_TAB_BUTTON_WIDTH - PINNED_TAB_WIDTH * pinnedCount
+        val available = maxWidth - NEW_TAB_BUTTON_WIDTH * 2 - PINNED_TAB_WIDTH * pinnedCount
         val tabWidth = (available / unpinnedCount).coerceIn(MIN_TAB_WIDTH, MAX_TAB_WIDTH)
-        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.Bottom) {
+        Row(
+            modifier = Modifier.fillMaxHeight().padding(end = NEW_TAB_BUTTON_WIDTH),
+            verticalAlignment = Alignment.Bottom,
+        ) {
             LazyRow(state = listState, modifier = Modifier.weight(1f, fill = false).fillMaxHeight()) {
                 items(tabs, key = { it.id }) { tab ->
                     TabChip(
@@ -94,8 +99,20 @@ fun TabStrip(
                 }
             }
             Box(Modifier.width(NEW_TAB_BUTTON_WIDTH).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                ToolbarButton(BrowserIcons.Add, "New tab", onNewTab)
+                ToolbarButton(BrowserIcons.Add, if (private) "New private tab" else "New tab", onNewTab)
             }
+        }
+        // Normal and private tabs are separate sets; this switches between them.
+        Box(
+            modifier = Modifier.align(Alignment.CenterEnd).width(NEW_TAB_BUTTON_WIDTH).fillMaxHeight(),
+            contentAlignment = Alignment.Center,
+        ) {
+            ToolbarButton(
+                icon = BrowserIcons.Private,
+                contentDescription = if (private) "Back to normal tabs" else "Private tabs",
+                onClick = onTogglePrivate,
+                tint = if (private) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -201,6 +218,10 @@ private fun TabChip(
 @Composable
 fun DesktopToolbar(
     state: TabState?,
+    pageUrl: String?,
+    private: Boolean,
+    articleUrl: String?,
+    reader: ReaderButton?,
     bookmarked: Boolean,
     actions: List<ExtensionAction>,
     menuEntries: List<MenuEntry>,
@@ -242,7 +263,10 @@ fun DesktopToolbar(
             onStopEditing = onStopEditing,
             onSubmit = onSubmit,
             modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-            trailing = if (Urls.isWeb(state?.url)) {
+            private = private,
+            articleUrl = articleUrl,
+            reader = reader,
+            trailing = if (Urls.isWeb(pageUrl)) {
                 {
                     ToolbarButton(
                         icon = if (bookmarked) BrowserIcons.StarFilled else BrowserIcons.Star,

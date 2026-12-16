@@ -80,6 +80,7 @@ fun AddonsScreen(container: AppContainer, ui: BrowserUiController) {
                 ExtensionRow(
                     info = info,
                     onToggle = { enabled -> container.extensions.setEnabled(info, enabled) },
+                    onTogglePrivate = { allowed -> container.extensions.setAllowedInPrivate(info, allowed) },
                     onOptions = {
                         ui.closeScreen()
                         container.extensions.openOptions(info.extension)
@@ -122,6 +123,7 @@ private fun AboutConfigBanner(onOpen: () -> Unit) {
 private fun ExtensionRow(
     info: ExtensionInfo,
     onToggle: (Boolean) -> Unit,
+    onTogglePrivate: (Boolean) -> Unit,
     onOptions: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -154,6 +156,18 @@ private fun ExtensionRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 56.dp, top = 4.dp, end = 8.dp),
             )
+        }
+        if (info.enabled) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 56.dp, top = 4.dp)
+                    .clickable(onClickLabel = "Run in private tabs") { onTogglePrivate(!info.allowedInPrivate) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Run in private tabs", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Switch(checked = info.allowedInPrivate, onCheckedChange = onTogglePrivate)
+            }
         }
         Row(Modifier.padding(start = 48.dp)) {
             if (info.hasOptions && info.enabled) TextButton(onClick = onOptions) { Text("Settings") }

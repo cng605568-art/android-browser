@@ -83,6 +83,25 @@ sealed class UiPrompt {
         enum class Capture { NONE, PHOTO, VIDEO }
     }
 
+    /** "Save password for example.com?" after the user signs in. */
+    class LoginSave(
+        val site: String,
+        val initialUsername: String,
+        val initialPassword: String,
+        val isUpdate: Boolean,
+        val onSave: (username: String, password: String) -> Unit,
+        val onNever: () -> Unit,
+        val onDismiss: () -> Unit,
+    ) : UiPrompt()
+
+    /** Several saved logins fit a form; the user picks one. */
+    class LoginSelect(
+        val site: String,
+        val options: List<String>,
+        val onSelect: (index: Int) -> Unit,
+        val onDismiss: () -> Unit,
+    ) : UiPrompt()
+
     class ExtensionPermissions(
         val title: String,
         val extensionName: String,

@@ -12,6 +12,7 @@ import io.github.cng605568art.browser.core.Urls
 import io.github.cng605568art.browser.core.await
 import io.github.cng605568art.browser.desktop.DesktopModeManager
 import io.github.cng605568art.browser.downloads.DownloadController
+import io.github.cng605568art.browser.history.HistoryRepository
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +44,9 @@ import org.mozilla.geckoview.WebRequestError
 /**
  * Owns every open tab and its GeckoSession: creation, selection, closing with an undo stack,
  * restoring tabs after a restart, per-site desktop mode, and links that belong to other apps.
+ *
+ * Normal and private tabs share one list. The selected tab's kind is the current "mode": tab
+ * switching, new tabs and closing stay within it. Private tabs are never written to disk.
  */
 @OptIn(FlowPreview::class)
 class TabRepository(
@@ -54,6 +58,8 @@ class TabRepository(
     private val promptDelegate: GeckoSession.PromptDelegate,
     private val permissionDelegate: GeckoSession.PermissionDelegate,
     private val downloads: DownloadController,
+    private val history: HistoryRepository,
+    private val historyDelegate: GeckoSession.HistoryDelegate,
     private val messages: UserMessages,
 ) {
     private val store = JsonFileStore(File(context.filesDir, "tabs.json"), PersistedTabs.serializer())
@@ -77,6 +83,9 @@ class TabRepository(
     private val mutableContextMenu = MutableStateFlow<ContextMenuRequest?>(null)
     val contextMenu: StateFlow<ContextMenuRequest?> = mutableContextMenu.asStateFlow()
 
+    /** The last selected tab of each kind (false = normal, true = private), for switching modes. */
+    private val lastSelected = HashMap<Boolean, Long>()
+
     private val sessionListeners = mutableListOf<(GeckoSession) -> Unit>()
     private val saveRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private var nextId = 1L
@@ -94,6 +103,11 @@ class TabRepository(
     fun current(): Tab? = mutableTabs.value.firstOrNull { it.id == selected.value }
 
     fun tabFor(session: GeckoSession): Tab? = mutableTabs.value.firstOrNull { it.session === session }
+
+    fun find(id: Long): Tab? = mutableTabs.value.firstOrNull { it.id == id }
+
+    /** True while the selected tab is private. */
+    fun inPrivateMode(): Boolean = current()?.isPrivate == true
 
     // region Startup and persistence
 
@@ -114,7 +128,7 @@ class TabRepository(
             return
         }
         val restored = entries.map { entry ->
-            createTab(entry.url, entry.title, entry.pinned, entry.desktopMode, openerId = null).also { tab ->
+            createTab(entry.url, entry.title, entry.pinned, entry.desktopMode, openerId = null, private = false).also { tab ->
                 tab.sessionState = GeckoSession.SessionState.fromString(entry.sessionState)
                 tab.pendingRestore = true
             }
@@ -134,7 +148,9 @@ class TabRepository(
     }
 
     private suspend fun saveNow() {
-        val list = mutableTabs.value
+        // Private tabs are never written to disk.
+        val list = mutableTabs.value.filterNot { it.isPrivate }
+        val selectedNormal = current()?.takeIf { !it.isPrivate }?.id ?: lastSelected[false]
         val snapshot = PersistedTabs(
             tabs = list.map { tab ->
                 val state = tab.state.value
@@ -146,7 +162,7 @@ class TabRepository(
                     sessionState = tab.sessionState?.toString(),
                 )
             },
-            selectedIndex = list.indexOfFirst { it.id == selected.value }.coerceAtLeast(0),
+            selectedIndex = list.indexOfFirst { it.id == selectedNormal }.coerceAtLeast(0),
         )
         writeLock.withLock {
             withContext(Dispatchers.IO) {
@@ -174,9 +190,16 @@ class TabRepository(
 
     // region Opening, selecting and closing
 
-    fun newTab(url: String = Urls.BLANK, select: Boolean = true, opener: Tab? = null): Tab {
+    fun newTab(
+        url: String = Urls.BLANK,
+        select: Boolean = true,
+        opener: Tab? = null,
+        private: Boolean = opener?.isPrivate ?: inPrivateMode(),
+    ): Tab {
         val desktop = desktopMode.wantsDesktop(url)
-        val tab = createTab(if (Urls.isBlank(url)) "" else url, "", pinned = false, desktop = desktop, openerId = opener?.id)
+        val tab = createTab(
+            if (Urls.isBlank(url)) "" else url, "", pinned = false, desktop = desktop, openerId = opener?.id, private = private,
+        )
         insert(tab, after = opener)
         tab.session.open(runtime)
         if (!Urls.isBlank(url)) tab.session.loadUri(url)
@@ -187,7 +210,9 @@ class TabRepository(
 
     /** A page asked for a new window (target="_blank", window.open). Gecko opens the returned session. */
     internal fun adoptWindowRequest(opener: Tab, uri: String): GeckoSession {
-        val tab = createTab(uri, "", pinned = false, desktop = desktopMode.wantsDesktop(uri), openerId = opener.id)
+        val tab = createTab(
+            uri, "", pinned = false, desktop = desktopMode.wantsDesktop(uri), openerId = opener.id, private = opener.isPrivate,
+        )
         insert(tab, after = opener)
         select(tab)
         requestSave()
@@ -197,7 +222,10 @@ class TabRepository(
     /** An add-on called tabs.create(). Gecko opens the returned session and loads the add-on's URL. */
     fun adoptExtensionTab(active: Boolean, pinned: Boolean): GeckoSession {
         val opener = current()
-        val tab = createTab("", "", pinned = pinned, desktop = desktopMode.wantsDesktop(null), openerId = opener?.id)
+        val tab = createTab(
+            "", "", pinned = pinned, desktop = desktopMode.wantsDesktop(null), openerId = opener?.id,
+            private = opener?.isPrivate == true,
+        )
         insert(tab, after = opener)
         if (active) select(tab)
         requestSave()
@@ -209,13 +237,16 @@ class TabRepository(
         if (previous?.id == tab.id) return
         previous?.let { setTabActive(it, false) }
         selected.value = tab.id
+        lastSelected[tab.isPrivate] = tab.id
         activate(tab)
         setTabActive(tab, true)
         requestSave()
     }
 
+    /** Next or previous tab of the current kind (normal or private). */
     fun selectRelative(delta: Int) {
-        val list = mutableTabs.value
+        val private = inPrivateMode()
+        val list = mutableTabs.value.filter { it.isPrivate == private }
         if (list.size < 2) return
         val index = list.indexOfFirst { it.id == selected.value }.coerceAtLeast(0)
         select(list[(index + delta).mod(list.size)])
@@ -228,7 +259,9 @@ class TabRepository(
         if (index < 0) return
         val state = tab.state.value
         if (recordForUndo && (!Urls.isBlank(state.url) || tab.sessionState != null)) {
-            closedTabs.addLast(ClosedTab(state.url, state.title, state.pinned, state.desktopMode, tab.sessionState, index))
+            closedTabs.addLast(
+                ClosedTab(state.url, state.title, state.pinned, state.desktopMode, tab.sessionState, index, tab.isPrivate),
+            )
             while (closedTabs.size > MAX_CLOSED_TABS) closedTabs.removeFirst()
             mutableClosedCount.value = closedTabs.size
         }
@@ -237,17 +270,51 @@ class TabRepository(
         mutableTabs.value = remaining
         if (mutableContextMenu.value?.tab?.id == tab.id) mutableContextMenu.value = null
         if (tab.session.isOpen) tab.session.close()
-        when {
-            remaining.isEmpty() -> newTab()
-            wasSelected -> select(remaining.firstOrNull { it.id == tab.openerId } ?: remaining[index.coerceAtMost(remaining.lastIndex)])
-        }
+        if (lastSelected[tab.isPrivate] == tab.id) lastSelected.remove(tab.isPrivate)
+        if (wasSelected) selectAfterClosing(tab, remaining, index)
+        if (tab.isPrivate && remaining.none { it.isPrivate }) endPrivateSession()
         requestSave()
+    }
+
+    /** Picks the tab to show after the selected one closes, staying in the same mode when possible. */
+    private fun selectAfterClosing(closed: Tab, remaining: List<Tab>, index: Int) {
+        val sameKind = remaining.filter { it.isPrivate == closed.isPrivate }
+        val opener = sameKind.firstOrNull { it.id == closed.openerId }
+        when {
+            opener != null -> select(opener)
+            sameKind.isNotEmpty() -> {
+                // The neighbour at the closed tab's position, among tabs of the same kind.
+                val before = remaining.take(index).count { it.isPrivate == closed.isPrivate }
+                select(sameKind[before.coerceAtMost(sameKind.lastIndex)])
+            }
+            // The last private tab closed: back to the normal tabs.
+            closed.isPrivate -> {
+                val normal = remaining.filterNot { it.isPrivate }
+                val previous = normal.firstOrNull { it.id == lastSelected[false] } ?: normal.lastOrNull()
+                if (previous != null) select(previous) else newTab(private = false)
+            }
+            else -> newTab(private = false)
+        }
+    }
+
+    /** Gecko discards private cookies, cache and storage once no private tab is left; forget their undo entries too. */
+    private fun endPrivateSession() {
+        closedTabs.removeAll { it.isPrivate }
+        mutableClosedCount.value = closedTabs.size
+    }
+
+    /** Switches between normal and private tabs, opening a new tab when that mode has none. */
+    fun switchMode(private: Boolean) {
+        if (inPrivateMode() == private) return
+        val candidates = mutableTabs.value.filter { it.isPrivate == private }
+        val target = candidates.firstOrNull { it.id == lastSelected[private] } ?: candidates.lastOrNull()
+        if (target != null) select(target) else newTab(private = private)
     }
 
     fun reopenClosedTab(): Tab? {
         val closed = closedTabs.removeLastOrNull() ?: return null
         mutableClosedCount.value = closedTabs.size
-        val tab = createTab(closed.url, closed.title, closed.pinned, closed.desktopMode, openerId = null)
+        val tab = createTab(closed.url, closed.title, closed.pinned, closed.desktopMode, openerId = null, private = closed.isPrivate)
         tab.sessionState = closed.sessionState
         tab.pendingRestore = true
         mutableTabs.update { list ->
@@ -337,6 +404,10 @@ class TabRepository(
 
     // region Callbacks from TabDelegates
 
+    internal fun onTitleChange(tab: Tab, title: String) {
+        if (!tab.isPrivate) history.updateTitle(tab.state.value.url, title)
+    }
+
     internal fun showContextMenu(request: ContextMenuRequest) {
         mutableContextMenu.value = request
     }
@@ -392,13 +463,21 @@ class TabRepository(
 
     // endregion
 
-    private fun createTab(url: String, title: String, pinned: Boolean, desktop: Boolean, openerId: Long?): Tab {
-        val session = GeckoSession(DesktopModeManager.sessionSettings(desktop))
+    private fun createTab(
+        url: String,
+        title: String,
+        pinned: Boolean,
+        desktop: Boolean,
+        openerId: Long?,
+        private: Boolean,
+    ): Tab {
+        val session = GeckoSession(DesktopModeManager.sessionSettings(desktop, private))
         val tab = Tab(
             id = nextId++,
             session = session,
             initialState = TabState(url = url, title = title, pinned = pinned, desktopMode = desktop),
             openerId = openerId,
+            isPrivate = private,
         )
         val delegates = TabDelegates(tab, this)
         session.setNavigationDelegate(delegates)
@@ -406,6 +485,7 @@ class TabRepository(
         session.setContentDelegate(delegates)
         session.setPromptDelegate(promptDelegate)
         session.setPermissionDelegate(permissionDelegate)
+        if (!private) session.setHistoryDelegate(historyDelegate)
         sessionListeners.forEach { it(session) }
         return tab
     }

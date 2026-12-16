@@ -4,6 +4,7 @@ package io.github.cng605568art.browser.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +46,9 @@ import kotlinx.coroutines.launch
 fun PhoneBottomBar(
     state: TabState?,
     tabCount: Int,
+    private: Boolean,
+    articleUrl: String?,
+    reader: ReaderButton?,
     editing: Boolean,
     query: TextFieldState,
     onStartEditing: () -> Unit,
@@ -66,6 +74,9 @@ fun PhoneBottomBar(
             onStartEditing = onStartEditing,
             onStopEditing = onStopEditing,
             onSubmit = onSubmit,
+            private = private,
+            articleUrl = articleUrl,
+            reader = reader,
             modifier = Modifier
                 .weight(1f)
                 .graphicsLayer { translationX = offset.value }
@@ -119,26 +130,31 @@ fun PhoneBottomBar(
         if (editing) {
             TextButton(onClick = onStopEditing) { Text("Cancel") }
         } else {
-            TabCountButton(tabCount, onOpenTabs)
+            TabCountButton(tabCount, private, onOpenTabs)
             ToolbarButton(BrowserIcons.More, "Menu", onOpenMenu)
         }
     }
 }
 
+/** Tab count; filled in for private tabs, so the mode is visible at a glance. */
 @Composable
-fun TabCountButton(count: Int, onClick: () -> Unit) {
+fun TabCountButton(count: Int, private: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     IconButton(onClick = onClick) {
         Box(
             modifier = Modifier
                 .size(22.dp)
-                .border(1.75.dp, MaterialTheme.colorScheme.onSurface, MaterialTheme.shapes.extraSmall),
+                .clip(MaterialTheme.shapes.extraSmall)
+                .background(if (private) colors.onSurface else Color.Transparent)
+                .border(1.75.dp, colors.onSurface, MaterialTheme.shapes.extraSmall)
+                .semantics { contentDescription = if (private) "$count private tabs" else "$count tabs" },
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = if (count > 99) "∞" else count.toString(),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (private) colors.surface else colors.onSurface,
             )
         }
     }

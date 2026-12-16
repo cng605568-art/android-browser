@@ -144,6 +144,9 @@ jobs:
       - name: Check regex patterns with Android's ICU engine
         run: python3 .github/scripts/check-regex-icu.py app/src/main/java
 
+      - name: Check that manifest components exist
+        run: bash .github/scripts/check-manifest-classes.sh
+
       - name: Build debug APKs
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -282,6 +285,7 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
+          profile: pixel_6
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none

@@ -8,6 +8,8 @@ import io.github.cng605568art.browser.core.UserMessages
 import io.github.cng605568art.browser.core.await
 import io.github.cng605568art.browser.prompts.PromptController
 import io.github.cng605568art.browser.prompts.UiPrompt
+import io.github.cng605568art.browser.reader.ReaderMode
+import io.github.cng605568art.browser.settings.SettingsRepository
 import io.github.cng605568art.browser.tabs.TabRepository
 import java.io.File
 import java.io.IOException
@@ -39,6 +41,8 @@ data class ExtensionInfo(
     val description: String?,
     val enabled: Boolean,
     val builtIn: Boolean,
+    /** Allowed to run in private tabs. */
+    val allowedInPrivate: Boolean,
     val hasOptions: Boolean,
     val icon: Bitmap?,
     val extension: WebExtension,
@@ -68,6 +72,7 @@ class ExtensionManager(
     private val scope: CoroutineScope,
     private val tabs: TabRepository,
     private val prompts: PromptController,
+    private val settings: SettingsRepository,
     private val messages: UserMessages,
 ) {
     private val controller: WebExtensionController = runtime.webExtensionController
@@ -212,7 +217,7 @@ class ExtensionManager(
     private val addonEvents = object : WebExtensionController.AddonManagerDelegate {
         override fun onInstalled(extension: WebExtension) {
             refresh()
-            messages.show("${displayName(extension)} was added")
+            if (extension.id !in INTERNAL_IDS) messages.show("${displayName(extension)} was added")
         }
 
         override fun onUninstalled(extension: WebExtension) {
@@ -238,7 +243,10 @@ class ExtensionManager(
         controller.setAddonManagerDelegate(addonEvents)
         tabs.addSessionListener(::attachToSession)
         controller.ensureBuiltIn(UBLOCK_ORIGIN_URI, UBLOCK_ORIGIN_ID).accept(
-            { refresh() },
+            { extension ->
+                if (extension != null) allowUblockInPrivateOnce(extension)
+                refresh()
+            },
             { error ->
                 messages.show("uBlock Origin couldn't be loaded: ${error?.message ?: "unknown error"}")
                 refresh()
@@ -254,10 +262,12 @@ class ExtensionManager(
                 messages.show("Couldn't read installed add-ons: ${e.message ?: e.javaClass.simpleName}")
                 return@launch
             }
-            installed = list
-            list.forEach(::register)
-            mutableExtensions.value = list.map { it.toInfo(null) }.sortedWith(compareBy({ !it.builtIn }, { it.name.lowercase() }))
-            list.forEach { extension ->
+            // Kestrel's own reader extension is part of the browser, not an add-on to manage.
+            val visible = list.filterNot { it.id in INTERNAL_IDS }
+            installed = visible
+            visible.forEach(::register)
+            mutableExtensions.value = visible.map { it.toInfo(null) }.sortedWith(compareBy({ !it.builtIn }, { it.name.lowercase() }))
+            visible.forEach { extension ->
                 val icon = extension.metaData.icon
                 val bitmap = loadIcon(icon) ?: return@forEach
                 mutableExtensions.update { current ->
@@ -276,6 +286,24 @@ class ExtensionManager(
         request.accept(
             { refresh() },
             { error -> messages.show("Couldn't ${if (enabled) "enable" else "disable"} ${info.name}: ${error?.message}") },
+        )
+    }
+
+    fun setAllowedInPrivate(info: ExtensionInfo, allowed: Boolean) {
+        controller.setAllowedInPrivateBrowsing(info.extension, allowed).accept(
+            { refresh() },
+            { error -> messages.show("Couldn't change ${info.name} for private tabs: ${error?.message}") },
+        )
+    }
+
+    /** Ad blocking matters in private tabs too, so uBlock Origin starts allowed there; the user can turn that off. */
+    private fun allowUblockInPrivateOnce(extension: WebExtension) {
+        if (settings.current.ublockPrivateDefaultApplied) return
+        settings.update { it.copy(ublockPrivateDefaultApplied = true) }
+        if (extension.metaData.allowedInPrivateBrowsing) return
+        controller.setAllowedInPrivateBrowsing(extension, true).accept(
+            { refresh() },
+            { error -> messages.show("Couldn't turn on uBlock Origin for private tabs: ${error?.message}") },
         )
     }
 
@@ -456,6 +484,7 @@ class ExtensionManager(
         description = metaData.description,
         enabled = metaData.enabled,
         builtIn = isBuiltIn,
+        allowedInPrivate = metaData.allowedInPrivateBrowsing,
         hasOptions = !metaData.optionsPageUrl.isNullOrEmpty(),
         icon = icon,
         extension = this,
@@ -488,5 +517,6 @@ class ExtensionManager(
         const val UBLOCK_ORIGIN_ID = "uBlock0@raymondhill.net"
         const val UBLOCK_ORIGIN_URI = "resource://android/assets/extensions/ublock_origin/"
         private const val ICON_SIZE_PX = 96
+        private val INTERNAL_IDS = setOf(ReaderMode.EXTENSION_ID)
     }
 }

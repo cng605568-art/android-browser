@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -62,19 +63,26 @@ import kotlin.math.sign
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.grid.items as gridItems
 
-/** Full-screen tab overview for phones: grid or list, swipe a tab sideways to close it. */
+/**
+ * Full-screen tab overview for phones: grid or list, swipe a tab sideways to close it. Normal
+ * and private tabs are shown in two sections.
+ */
 @Composable
 fun TabSwitcher(
-    tabs: List<Tab>,
+    allTabs: List<Tab>,
     selectedId: Long?,
     closedCount: Int,
+    startPrivate: Boolean,
     onSelect: (Tab) -> Unit,
     onClose: (Tab) -> Unit,
-    onNewTab: () -> Unit,
+    onNewTab: (private: Boolean) -> Unit,
     onReopenClosed: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var grid by rememberSaveable { mutableStateOf(true) }
+    var showPrivate by rememberSaveable { mutableStateOf(startPrivate) }
+    val tabs = allTabs.filter { it.isPrivate == showPrivate }
+    val privateCount = allTabs.count { it.isPrivate }
     Column(
         Modifier
             .fillMaxSize()
@@ -83,14 +91,13 @@ fun TabSwitcher(
             .navigationBarsPadding(),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(56.dp).padding(start = 16.dp, end = 4.dp),
+            modifier = Modifier.fillMaxWidth().height(56.dp).padding(start = 4.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                if (tabs.size == 1) "1 tab" else "${tabs.size} tabs",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
+            Row(Modifier.weight(1f)) {
+                SectionTab("Tabs ${allTabs.size - privateCount}", selected = !showPrivate, onClick = { showPrivate = false })
+                SectionTab("Private $privateCount", selected = showPrivate, onClick = { showPrivate = true })
+            }
             if (closedCount > 0) ToolbarButton(BrowserIcons.Restore, "Reopen closed tab", onReopenClosed)
             ToolbarButton(
                 if (grid) BrowserIcons.ListView else BrowserIcons.GridView,
@@ -101,7 +108,15 @@ fun TabSwitcher(
         }
         Hairline()
         Box(Modifier.weight(1f)) {
-            if (grid) {
+            if (tabs.isEmpty() && showPrivate) {
+                Text(
+                    "Private tabs don't save history, and Kestrel forgets their cookies, cache and site data " +
+                        "when you close the last one. Downloads and bookmarks you make are kept.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
+                )
+            } else if (grid) {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 156.dp),
                     contentPadding = PaddingValues(12.dp),
@@ -127,14 +142,43 @@ fun TabSwitcher(
         }
         Hairline()
         Button(
-            onClick = onNewTab,
+            onClick = { onNewTab(showPrivate) },
             shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth().padding(12.dp).height(48.dp),
         ) {
-            Icon(BrowserIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(if (showPrivate) BrowserIcons.Private else BrowserIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("New tab")
+            Text(if (showPrivate) "New private tab" else "New tab")
         }
+    }
+}
+
+/** One of the two section headers (normal, private): text with a 2 dp underline when selected. */
+@Composable
+private fun SectionTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .height(56.dp)
+            .width(IntrinsicSize.Max)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.weight(1f))
+        Text(
+            label,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (selected) colors.onSurface else colors.onSurfaceVariant,
+        )
+        Spacer(Modifier.weight(1f))
+        Box(
+            Modifier
+                .height(2.dp)
+                .fillMaxWidth()
+                .background(if (selected) colors.primary else androidx.compose.ui.graphics.Color.Transparent),
+        )
     }
 }
 

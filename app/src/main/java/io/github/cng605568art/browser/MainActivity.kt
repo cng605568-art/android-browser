@@ -19,12 +19,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.cng605568art.browser.core.CrashReports
 import io.github.cng605568art.browser.input.KeyboardShortcutHandler
+import io.github.cng605568art.browser.notifications.WebNotifications
 import io.github.cng605568art.browser.settings.BrowserSettings
 import io.github.cng605568art.browser.ui.BrowserScreen
 import io.github.cng605568art.browser.ui.BrowserUiController
@@ -33,6 +35,7 @@ import io.github.cng605568art.browser.ui.screens.PreviousCrashDialog
 import io.github.cng605568art.browser.ui.screens.StartupFailureScreen
 import io.github.cng605568art.browser.ui.theme.BrowserTheme
 import io.github.cng605568art.browser.ui.theme.isDarkTheme
+import org.mozilla.geckoview.WebNotification
 
 class MainActivity : ComponentActivity() {
 
@@ -115,6 +118,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        ui?.lockPasswords()
         if (ui != null) container.flush()
     }
 
@@ -131,6 +135,11 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent) {
         val controller = checkNotNull(ui)
         when (intent.action) {
+            WebNotifications.ACTION_CLICK -> {
+                val notification = IntentCompat.getParcelableExtra(intent, WebNotifications.EXTRA_NOTIFICATION, WebNotification::class.java)
+                    ?: return
+                container.notifications.onClicked(notification, intent.getStringExtra(WebNotifications.EXTRA_ACTION))
+            }
             Intent.ACTION_VIEW -> {
                 val data = intent.data ?: return
                 val isAddon = intent.type == XPI_MIME_TYPE ||

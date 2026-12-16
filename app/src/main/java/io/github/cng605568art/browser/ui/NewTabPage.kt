@@ -13,9 +13,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,12 +33,14 @@ import androidx.compose.ui.unit.dp
 import io.github.cng605568art.browser.bookmarks.Bookmark
 import io.github.cng605568art.browser.tabs.FaviconLoader
 import io.github.cng605568art.browser.ui.components.SiteIcon
+import io.github.cng605568art.browser.ui.theme.BrowserIcons
 
-/** What an empty tab shows: your bookmarks as one-tap tiles. */
+/** What an empty tab shows: your bookmarks as one-tap tiles, and what private tabs do. */
 @Composable
 fun NewTabPage(
     bookmarks: List<Bookmark>,
     favicons: FaviconLoader,
+    private: Boolean,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -52,7 +57,9 @@ fun NewTabPage(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 24.dp),
         ) {
+            if (private) PrivateTabNotice()
             if (bookmarks.isEmpty()) {
+                if (private) return@Column
                 Text(
                     "Bookmarked pages appear here. Tap the star or use the menu to bookmark a page.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -75,6 +82,25 @@ fun NewTabPage(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PrivateTabNotice() {
+    Row(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        Icon(BrowserIcons.Private, contentDescription = null, modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(16.dp))
+        Column {
+            Text("Private tab", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Kestrel won't save history from private tabs, and forgets their cookies, cache and site data " +
+                    "when you close the last one. Downloads, bookmarks and saved passwords are kept. " +
+                    "Websites and your network can still see what you visit.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

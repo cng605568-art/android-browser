@@ -35,6 +35,12 @@ data class BrowserSettings(
     /** Material You accent colour from the wallpaper (Android 12+); surfaces stay neutral. */
     val dynamicColor: Boolean = true,
     val httpsOnly: Boolean = false,
+    /** Ask to save passwords after signing in. */
+    val offerToSavePasswords: Boolean = true,
+    /** Fill in saved passwords on sign-in forms. */
+    val autofillPasswords: Boolean = true,
+    /** uBlock Origin was turned on for private tabs once; after that the user's choice stands. */
+    val ublockPrivateDefaultApplied: Boolean = false,
 )
 
 class SettingsRepository(context: Context, scope: CoroutineScope, messages: UserMessages) {

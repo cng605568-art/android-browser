@@ -8,10 +8,16 @@ import io.github.cng605568art.browser.core.UserMessages
 import io.github.cng605568art.browser.desktop.DesktopModeManager
 import io.github.cng605568art.browser.downloads.DownloadController
 import io.github.cng605568art.browser.extensions.ExtensionManager
+import io.github.cng605568art.browser.history.GeckoHistoryDelegate
+import io.github.cng605568art.browser.history.HistoryRepository
+import io.github.cng605568art.browser.notifications.WebNotifications
+import io.github.cng605568art.browser.passwords.LoginStorageDelegate
+import io.github.cng605568art.browser.passwords.LoginStore
 import io.github.cng605568art.browser.permissions.PermissionBroker
 import io.github.cng605568art.browser.permissions.SitePermissionDelegate
 import io.github.cng605568art.browser.prompts.GeckoPromptDelegate
 import io.github.cng605568art.browser.prompts.PromptController
+import io.github.cng605568art.browser.reader.ReaderMode
 import io.github.cng605568art.browser.search.SearchEngineManager
 import io.github.cng605568art.browser.settings.BrowserSettings
 import io.github.cng605568art.browser.settings.SettingsRepository
@@ -40,6 +46,9 @@ class AppContainer(application: Application) {
     val desktopMode = DesktopModeManager(settings)
     val searchEngines = SearchEngineManager(settings, runtime, scope)
     val bookmarks = BookmarkRepository(application, scope, messages)
+    val history = HistoryRepository(application, scope, messages)
+    val logins = LoginStore(application, scope, messages)
+    val notifications = WebNotifications(application, runtime, scope)
     val downloads = DownloadController(application, messages, permissions)
     val favicons = FaviconLoader(runtime)
     val tabs = TabRepository(
@@ -48,17 +57,23 @@ class AppContainer(application: Application) {
         scope = scope,
         desktopMode = desktopMode,
         favicons = favicons,
-        promptDelegate = GeckoPromptDelegate(application, prompts, messages),
-        permissionDelegate = SitePermissionDelegate(prompts, permissions),
+        promptDelegate = GeckoPromptDelegate(application, prompts, messages, logins, settings),
+        permissionDelegate = SitePermissionDelegate(prompts, permissions, notifications, messages),
         downloads = downloads,
+        history = history,
+        historyDelegate = GeckoHistoryDelegate(history, scope),
         messages = messages,
     )
-    val extensions = ExtensionManager(application, runtime, scope, tabs, prompts, messages)
+    val extensions = ExtensionManager(application, runtime, scope, tabs, prompts, settings, messages)
+    val reader = ReaderMode(runtime, tabs, messages)
     val backup = BackupManager(application, settings, bookmarks)
 
     init {
+        runtime.setAutocompleteStorageDelegate(LoginStorageDelegate(logins, scope))
+        runtime.setWebNotificationDelegate(notifications)
         tabs.restore()
         extensions.start()
+        reader.start()
         keepRuntimeInSync()
     }
 
@@ -82,6 +97,11 @@ class AppContainer(application: Application) {
                 runtime.settings.setAllowInsecureConnections(insecureConnections(httpsOnly))
             }
         }
+        scope.launch {
+            settings.settings.map { it.autofillPasswords }.distinctUntilChanged().collect { autofill ->
+                runtime.settings.setLoginAutofillEnabled(autofill)
+            }
+        }
     }
 
     private fun runtimeSettings(current: BrowserSettings): GeckoRuntimeSettings =
@@ -94,6 +114,7 @@ class AppContainer(application: Application) {
             .globalPrivacyControlEnabled(true)
             .preferredColorScheme(colorScheme(current.theme))
             .allowInsecureConnections(insecureConnections(current.httpsOnly))
+            .loginAutofillEnabled(current.autofillPasswords)
             .contentBlocking(
                 ContentBlocking.Settings.Builder()
                     .antiTracking(ContentBlocking.AntiTracking.DEFAULT)

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -34,6 +35,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
@@ -63,6 +65,8 @@ import io.github.cng605568art.browser.core.UserMessages
 import io.github.cng605568art.browser.permissions.PermissionBroker
 import io.github.cng605568art.browser.prompts.PromptController
 import io.github.cng605568art.browser.prompts.UiPrompt
+import io.github.cng605568art.browser.ui.components.ToolbarButton
+import io.github.cng605568art.browser.ui.theme.BrowserIcons
 import java.io.File
 import java.io.IOException
 import java.time.DayOfWeek
@@ -92,6 +96,8 @@ fun PromptHost(controller: PromptController, permissions: PermissionBroker, mess
             is UiPrompt.DateTime -> DateTimeDialog(prompt)
             is UiPrompt.FilePick -> FilePicker(prompt, permissions, messages)
             is UiPrompt.ExtensionPermissions -> ExtensionPermissionsDialog(prompt)
+            is UiPrompt.LoginSave -> LoginSaveDialog(prompt)
+            is UiPrompt.LoginSelect -> LoginSelectDialog(prompt)
         }
     }
 }
@@ -525,6 +531,89 @@ private fun ExtensionPermissionsDialog(prompt: UiPrompt.ExtensionPermissions) {
                             Text("•", modifier = Modifier.width(16.dp))
                             Text(line, style = MaterialTheme.typography.bodyMedium)
                         }
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun LoginSaveDialog(prompt: UiPrompt.LoginSave) {
+    var username by remember { mutableStateOf(prompt.initialUsername) }
+    val password = rememberTextFieldState(prompt.initialPassword)
+    var revealed by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = prompt.onDismiss,
+        icon = { Icon(BrowserIcons.Key, contentDescription = null) },
+        title = { Text(if (prompt.isUpdate) "Update password for ${prompt.site}?" else "Save password for ${prompt.site}?") },
+        confirmButton = {
+            TextButton(
+                onClick = { prompt.onSave(username, password.text.toString()) },
+                enabled = password.text.isNotEmpty(),
+            ) { Text(if (prompt.isUpdate) "Update" else "Save") }
+        },
+        dismissButton = {
+            Row {
+                if (!prompt.isUpdate) TextButton(onClick = prompt.onNever) { Text("Never") }
+                TextButton(onClick = prompt.onDismiss) { Text("Not now") }
+            }
+        },
+        text = {
+            Column {
+                Text(
+                    "Passwords are encrypted and stay on this device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = { Text("Username") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedSecureTextField(
+                    state = password,
+                    label = { Text("Password") },
+                    textObfuscationMode = if (revealed) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
+                    trailingIcon = {
+                        ToolbarButton(
+                            icon = if (revealed) BrowserIcons.EyeOff else BrowserIcons.Eye,
+                            contentDescription = if (revealed) "Hide password" else "Show password",
+                            onClick = { revealed = !revealed },
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun LoginSelectDialog(prompt: UiPrompt.LoginSelect) {
+    AlertDialog(
+        onDismissRequest = prompt.onDismiss,
+        title = { Text("Sign in to ${prompt.site}") },
+        confirmButton = { TextButton(onClick = prompt.onDismiss) { Text("Cancel") } },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                items(prompt.options.size) { index ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable { prompt.onSelect(index) }
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(BrowserIcons.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(14.dp))
+                        Text(prompt.options[index], style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }

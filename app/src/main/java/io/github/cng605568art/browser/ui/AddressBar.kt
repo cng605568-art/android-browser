@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.cng605568art.browser.bookmarks.Bookmark
 import io.github.cng605568art.browser.core.Urls
+import io.github.cng605568art.browser.history.HistoryEntry
 import io.github.cng605568art.browser.search.SearchEngine
 import io.github.cng605568art.browser.tabs.Security
 import io.github.cng605568art.browser.tabs.TabState
@@ -51,9 +52,13 @@ import io.github.cng605568art.browser.ui.components.ToolbarButton
 import io.github.cng605568art.browser.ui.theme.AddressTextStyle
 import io.github.cng605568art.browser.ui.theme.BrowserIcons
 
+/** The reader view button in the address field: shown on articles, highlighted while reading. */
+data class ReaderButton(val active: Boolean, val onClick: () -> Unit)
+
 /**
  * The address field: shows the current site compactly, turns into a text field when tapped.
- * Shared by the phone bottom bar and the desktop toolbar.
+ * Shared by the phone bottom bar and the desktop toolbar. Private tabs show a mask badge; in
+ * reader view it shows the article's own address.
  */
 @Composable
 fun AddressField(
@@ -64,6 +69,9 @@ fun AddressField(
     onStopEditing: () -> Unit,
     onSubmit: (String) -> Unit,
     modifier: Modifier = Modifier,
+    private: Boolean = false,
+    articleUrl: String? = null,
+    reader: ReaderButton? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val focusRequester = remember { FocusRequester() }
@@ -76,8 +84,12 @@ fun AddressField(
             .padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val (icon, iconTint) = securityIcon(state, editing)
-        Icon(icon, contentDescription = securityDescription(state), modifier = Modifier.size(16.dp), tint = iconTint)
+        if (private) {
+            Icon(BrowserIcons.Private, contentDescription = "Private tab", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+        }
+        val (icon, iconTint) = securityIcon(state, editing, articleUrl)
+        Icon(icon, contentDescription = securityDescription(state, articleUrl), modifier = Modifier.size(16.dp), tint = iconTint)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (editing) {
@@ -104,7 +116,7 @@ fun AddressField(
                 )
                 if (query.text.isEmpty()) PlaceholderText()
             } else {
-                val url = state?.url.orEmpty()
+                val url = articleUrl ?: state?.url.orEmpty()
                 if (Urls.isBlank(url)) {
                     PlaceholderText()
                 } else {
@@ -120,9 +132,19 @@ fun AddressField(
         }
         if (editing && query.text.isNotEmpty()) {
             ToolbarButton(BrowserIcons.Close, "Clear", onClick = { query.clearText() })
-        } else if (trailing != null) {
+            return@Row
+        }
+        if (!editing && reader != null) {
+            ToolbarButton(
+                icon = BrowserIcons.Reader,
+                contentDescription = if (reader.active) "Close reader view" else "Reader view",
+                onClick = reader.onClick,
+                tint = if (reader.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (trailing != null) {
             trailing()
-        } else {
+        } else if (reader == null || editing) {
             Spacer(Modifier.width(12.dp))
         }
     }
@@ -139,14 +161,21 @@ private fun PlaceholderText() {
 }
 
 @Composable
-private fun securityIcon(state: TabState?, editing: Boolean): Pair<ImageVector, androidx.compose.ui.graphics.Color> {
+private fun securityIcon(state: TabState?, editing: Boolean, articleUrl: String?): Pair<ImageVector, androidx.compose.ui.graphics.Color> {
     val colors = MaterialTheme.colorScheme
     return when {
         editing || state == null || Urls.isBlank(state.url) -> BrowserIcons.Search to colors.onSurfaceVariant
+        // Reader view is a local page; what matters is how the article itself was loaded.
+        articleUrl != null -> (if (articleUrl.startsWith("https://")) BrowserIcons.Lock else BrowserIcons.Globe) to colors.onSurfaceVariant
         state.security == Security.SECURE -> BrowserIcons.Lock to colors.onSurfaceVariant
         state.security == Security.INSECURE -> BrowserIcons.Warning to colors.error
         else -> BrowserIcons.Globe to colors.onSurfaceVariant
     }
+}
+
+private fun securityDescription(state: TabState?, articleUrl: String?): String? = when {
+    articleUrl != null -> "Reader view"
+    else -> securityDescription(state)
 }
 
 private fun securityDescription(state: TabState?): String? = when (state?.security) {
@@ -156,13 +185,15 @@ private fun securityDescription(state: TabState?): String? = when (state?.securi
 }
 
 /**
- * Suggestions while typing: go to the typed address, search for it, and matching bookmarks.
+ * Suggestions while typing: go to the typed address, search for it, matching bookmarks, and
+ * matching pages from history (visited often or recently first).
  */
 @Composable
 fun SuggestionsPanel(
     query: String,
     engine: SearchEngine,
     bookmarks: List<Bookmark>,
+    history: List<HistoryEntry>,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -187,8 +218,14 @@ fun SuggestionsPanel(
                     SuggestionRow(BrowserIcons.Search, text, "Search with ${engine.name}") { onOpen(engine.searchUrl(text)) }
                 }
             }
-            items(matches, key = { it.id }) { bookmark ->
+            items(matches, key = { "bookmark-${it.id}" }) { bookmark ->
                 SuggestionRow(BrowserIcons.Bookmarks, bookmark.title, Urls.display(bookmark.url)) { onOpen(bookmark.url) }
+            }
+            val bookmarked = matches.map { it.url }.toSet()
+            items(history.filterNot { it.url in bookmarked || it.url == directUrl }, key = { "history-${it.url}" }) { entry ->
+                SuggestionRow(BrowserIcons.History, entry.title.ifBlank { Urls.display(entry.url) }, Urls.display(entry.url)) {
+                    onOpen(entry.url)
+                }
             }
         }
         Hairline()

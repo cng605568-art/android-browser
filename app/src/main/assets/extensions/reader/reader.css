@@ -1,0 +1,257 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Reader view: plain text on a neutral page, 1px hairlines, small corners, no shadows. */
+
+:root {
+  --reader-font-size: 18px;
+  --bg: #ffffff;
+  --fg: #1b1b1b;
+  --muted: #5e5e5e;
+  --line: #dddddd;
+  --link: #0b57d0;
+  --button: #f2f2f2;
+  color-scheme: light;
+}
+
+body[data-theme="sepia"] {
+  --bg: #f5eddc;
+  --fg: #382c1f;
+  --muted: #75654f;
+  --line: #ddd0b8;
+  --link: #8a4a0f;
+  --button: #ebe1cc;
+}
+
+body[data-theme="dark"] {
+  --bg: #000000;
+  --fg: #e4e4e4;
+  --muted: #9c9c9c;
+  --line: #2a2a2a;
+  --link: #8ab4f8;
+  --button: #161616;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  body[data-theme="auto"] {
+    --bg: #000000;
+    --fg: #e4e4e4;
+    --muted: #9c9c9c;
+    --line: #2a2a2a;
+    --link: #8ab4f8;
+    --button: #161616;
+    color-scheme: dark;
+  }
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+body {
+  font-family: system-ui, -apple-system, "Roboto", sans-serif;
+  font-size: var(--reader-font-size);
+  line-height: 1.6;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+
+body[data-font="serif"] #container {
+  font-family: "Noto Serif", Georgia, "Times New Roman", serif;
+}
+
+#container {
+  max-width: 38em;
+  margin: 0 auto;
+  padding: 56px 20px 48px;
+  overflow-wrap: break-word;
+}
+
+.status {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.site {
+  display: inline-block;
+  color: var(--muted);
+  font-size: 0.8em;
+  text-decoration: none;
+  margin-bottom: 8px;
+}
+
+h1.title {
+  font-size: 1.6em;
+  line-height: 1.25;
+  margin: 0 0 12px;
+}
+
+.meta {
+  color: var(--muted);
+  font-size: 0.8em;
+  padding-bottom: 16px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+#content h1,
+#content h2,
+#content h3,
+#content h4 {
+  line-height: 1.3;
+  margin: 1.4em 0 0.5em;
+}
+
+#content h1 { font-size: 1.4em; }
+#content h2 { font-size: 1.25em; }
+#content h3 { font-size: 1.1em; }
+#content h4 { font-size: 1em; }
+
+#content p,
+#content ul,
+#content ol,
+#content blockquote,
+#content pre,
+#content figure,
+#content table {
+  margin: 0 0 1em;
+}
+
+a {
+  color: var(--link);
+}
+
+#content img,
+#content video,
+#content picture {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 6px;
+}
+
+#content figure {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+#content figcaption,
+#content .caption,
+#content .wp-caption-text {
+  color: var(--muted);
+  font-size: 0.8em;
+  margin-top: 6px;
+}
+
+#content blockquote {
+  margin-left: 0;
+  padding-left: 16px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+}
+
+#content pre {
+  overflow-x: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 0.85em;
+}
+
+#content code {
+  font-family: ui-monospace, "Roboto Mono", monospace;
+  font-size: 0.9em;
+}
+
+#content table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+
+#content td,
+#content th {
+  border: 1px solid var(--line);
+  padding: 6px 8px;
+}
+
+#content hr {
+  border: none;
+  border-top: 1px solid var(--line);
+}
+
+.original {
+  margin-top: 32px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 0.85em;
+}
+
+button {
+  font: inherit;
+  font-size: 15px;
+  color: var(--fg);
+  background: var(--button);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  min-height: 44px;
+  min-width: 48px;
+  padding: 0 12px;
+  cursor: pointer;
+}
+
+button[aria-pressed="true"] {
+  border-color: var(--link);
+  color: var(--link);
+}
+
+#settings-button {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  width: 48px;
+  padding: 0;
+  font-weight: 600;
+  z-index: 2;
+}
+
+#settings {
+  position: fixed;
+  top: 60px;
+  right: 8px;
+  width: min(320px, calc(100vw - 16px));
+  box-sizing: border-box;
+  padding: 8px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  z-index: 2;
+}
+
+#settings .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+#settings .row + .row {
+  border-top: 1px solid var(--line);
+}
+
+#settings .label {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+#settings .group {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}

@@ -62,6 +62,7 @@ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,10 +74,15 @@ import io.github.cng605568art.browser.core.UserMessage
 import io.github.cng605568art.browser.core.UserMessages
 import io.github.cng605568art.browser.core.Urls
 import io.github.cng605568art.browser.extensions.ExtensionPopupHost
+import io.github.cng605568art.browser.history.HistoryEntry
+import io.github.cng605568art.browser.reader.ReaderMode
 import io.github.cng605568art.browser.tabs.TabState
 import io.github.cng605568art.browser.ui.components.Hairline
 import io.github.cng605568art.browser.ui.screens.AddonsScreen
 import io.github.cng605568art.browser.ui.screens.BookmarksScreen
+import io.github.cng605568art.browser.ui.screens.HistoryScreen
+import io.github.cng605568art.browser.ui.screens.PasswordsScreen
+import io.github.cng605568art.browser.ui.screens.SitePermissionsScreen
 import io.github.cng605568art.browser.ui.screens.SettingsScreen
 import io.github.cng605568art.browser.ui.theme.BrowserIcons
 import org.mozilla.geckoview.BasicSelectionActionDelegate
@@ -104,8 +110,11 @@ fun BrowserScreen(
     val engine by container.searchEngines.current.collectAsStateWithLifecycle()
     val actions by container.extensions.actions.collectAsStateWithLifecycle()
     val popup by container.extensions.popup.collectAsStateWithLifecycle()
+    val readerBase by container.reader.baseUrl.collectAsStateWithLifecycle()
     val tabState: TabState? = selected?.let { tab -> tab.state.collectAsStateWithLifecycle().value }
     val currentTab = selected
+    val private = currentTab?.isPrivate == true
+    val modeTabs = tabs.filter { it.isPrivate == private }
 
     // Android's floating Copy / Select all / Paste toolbar for text selected in pages.
     val activity = LocalActivity.current
@@ -123,7 +132,7 @@ fun BrowserScreen(
     val editing = ui.addressEditing
     fun startEditing() {
         // Start with the current address selected, so typing replaces it.
-        query.setTextAndSelectAll(container.tabs.current()?.state?.value?.url.orEmpty())
+        query.setTextAndSelectAll(container.tabs.current()?.let(ui::pageUrl).orEmpty())
         ui.addressEditing = true
     }
     LaunchedEffect(ui) { ui.addressFocusRequests.collect { startEditing() } }
@@ -141,9 +150,27 @@ fun BrowserScreen(
     }
 
     val url = tabState?.url.orEmpty()
-    val bookmarked = Urls.isWeb(url) && bookmarks.any { it.url == url }
+    // In reader view, the article's own address stands in for the reader page's.
+    val articleUrl = ReaderMode.originalUrl(url, readerBase)
+    val pageUrl = articleUrl ?: url
+    val reader = if (articleUrl != null || tabState?.readerable == true) {
+        ReaderButton(active = articleUrl != null, onClick = ui::toggleReader)
+    } else {
+        null
+    }
+    val bookmarked = Urls.isWeb(pageUrl) && bookmarks.any { it.url == pageUrl }
+
+    // Find in page belongs to one page: close it when the tab or its address changes.
+    LaunchedEffect(currentTab?.id, url) { ui.closeFind() }
+
+    val queryText = query.text.toString()
+    val historySuggestions by produceState(emptyList<HistoryEntry>(), queryText, editing) {
+        value = if (editing && queryText.isNotBlank()) container.history.suggest(queryText, MAX_HISTORY_SUGGESTIONS) else emptyList()
+    }
+
     val menuEntries = buildList {
-        add(MenuEntry("New tab", BrowserIcons.Add, { ui.newTab() }))
+        add(MenuEntry("New tab", BrowserIcons.Add, { ui.newTab(private = false) }))
+        add(MenuEntry("New private tab", BrowserIcons.Private, { ui.newTab(private = true) }))
         add(MenuEntry("Reopen closed tab", BrowserIcons.Restore, ui::reopenClosedTab, enabled = closedCount > 0))
         if (!wide) {
             add(MenuEntry("Forward", BrowserIcons.Forward, { currentTab?.session?.goForward() }, enabled = tabState?.canGoForward == true))
@@ -152,11 +179,14 @@ fun BrowserScreen(
                     if (bookmarked) "Remove bookmark" else "Bookmark this page",
                     if (bookmarked) BrowserIcons.StarFilled else BrowserIcons.Star,
                     { currentTab?.let(ui::toggleBookmark) },
-                    enabled = Urls.isWeb(url),
+                    enabled = Urls.isWeb(pageUrl),
                 ),
             )
         }
-        add(MenuEntry("Bookmarks", BrowserIcons.Bookmarks, { ui.openScreen(Screen.BOOKMARKS) }))
+        add(MenuEntry("Find in page", BrowserIcons.Search, ui::openFind, enabled = !Urls.isBlank(url)))
+        if (reader != null) {
+            add(MenuEntry("Reader view", BrowserIcons.Reader, ui::toggleReader, checked = reader.active))
+        }
         add(
             MenuEntry(
                 "Desktop site",
@@ -165,7 +195,9 @@ fun BrowserScreen(
                 checked = tabState?.desktopMode == true,
             ),
         )
-        add(MenuEntry("Share page", BrowserIcons.Share, { share(context, url, container.messages) }, enabled = Urls.isWeb(url)))
+        add(MenuEntry("Share page", BrowserIcons.Share, { share(context, pageUrl, container.messages) }, enabled = Urls.isWeb(pageUrl)))
+        add(MenuEntry("History", BrowserIcons.History, { ui.openScreen(Screen.HISTORY) }))
+        add(MenuEntry("Bookmarks", BrowserIcons.Bookmarks, { ui.openScreen(Screen.BOOKMARKS) }))
         add(MenuEntry("Add-ons", BrowserIcons.Extensions, { ui.openScreen(Screen.ADDONS) }))
         add(MenuEntry("Settings", BrowserIcons.Settings, { ui.openScreen(Screen.SETTINGS) }))
     }
@@ -197,15 +229,21 @@ fun BrowserScreen(
         ) {
             if (wide && !fullscreen) {
                 TabStrip(
-                    tabs = tabs,
+                    tabs = modeTabs,
                     selectedId = selectedId,
+                    private = private,
                     onSelect = ui::selectTab,
                     onClose = ui::closeTab,
                     onTogglePin = { tab -> container.tabs.setPinned(tab, !tab.state.value.pinned) },
                     onNewTab = { ui.newTab() },
+                    onTogglePrivate = { ui.setPrivateMode(!private) },
                 )
                 DesktopToolbar(
                     state = tabState,
+                    pageUrl = pageUrl,
+                    private = private,
+                    articleUrl = articleUrl,
+                    reader = reader,
                     bookmarked = bookmarked,
                     actions = actions,
                     menuEntries = menuEntries,
@@ -224,6 +262,17 @@ fun BrowserScreen(
                 )
                 ProgressLine(tabState)
                 Hairline()
+                if (ui.findOpen) {
+                    FindBar(
+                        status = ui.findStatus,
+                        focusRequests = ui.findFocusRequests,
+                        onQueryChange = ui::find,
+                        onNext = { ui.findAgain(backwards = false) },
+                        onPrevious = { ui.findAgain(backwards = true) },
+                        onClose = ui::closeFind,
+                    )
+                    Hairline()
+                }
             }
             if (!fullscreen && url.startsWith("about:config")) AboutConfigWarning()
 
@@ -235,16 +284,17 @@ fun BrowserScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
                 if (tabState != null && Urls.isBlank(tabState.url) && !tabState.loading) {
-                    NewTabPage(bookmarks, container.favicons, onOpen = ui::load)
+                    NewTabPage(bookmarks, container.favicons, private = private, onOpen = ui::load)
                 }
                 if (tabState?.crashed == true) {
                     CrashedTabNotice(onReload = { currentTab?.let(container.tabs::recover) })
                 }
                 if (editing) {
                     SuggestionsPanel(
-                        query = query.text.toString(),
+                        query = queryText,
                         engine = engine,
                         bookmarks = bookmarks,
+                        history = historySuggestions,
                         onOpen = ui::load,
                         modifier = Modifier
                             .align(if (wide) Alignment.TopCenter else Alignment.BottomCenter)
@@ -254,12 +304,26 @@ fun BrowserScreen(
                 }
             }
 
-            if (!wide && !fullscreen && (!imeVisible || editing)) {
+            if (!wide && !fullscreen && ui.findOpen) {
+                Hairline()
+                FindBar(
+                    status = ui.findStatus,
+                    focusRequests = ui.findFocusRequests,
+                    onQueryChange = ui::find,
+                    onNext = { ui.findAgain(backwards = false) },
+                    onPrevious = { ui.findAgain(backwards = true) },
+                    onClose = ui::closeFind,
+                    modifier = Modifier.navigationBarsPadding(),
+                )
+            } else if (!wide && !fullscreen && (!imeVisible || editing)) {
                 ProgressLine(tabState)
                 Hairline()
                 PhoneBottomBar(
                     state = tabState,
-                    tabCount = tabs.size,
+                    tabCount = modeTabs.size,
+                    private = private,
+                    articleUrl = articleUrl,
+                    reader = reader,
                     editing = editing,
                     query = query,
                     onStartEditing = ::startEditing,
@@ -283,12 +347,13 @@ fun BrowserScreen(
                 exit = fadeOut(tween(120)) + slideOutVertically(spring(stiffness = Spring.StiffnessMedium)) { it / 4 },
             ) {
                 TabSwitcher(
-                    tabs = tabs,
+                    allTabs = tabs,
                     selectedId = selectedId,
                     closedCount = closedCount,
+                    startPrivate = private,
                     onSelect = ui::selectTab,
                     onClose = ui::closeTab,
-                    onNewTab = { ui.newTab() },
+                    onNewTab = { newPrivate -> ui.newTab(private = newPrivate) },
                     onReopenClosed = ui::reopenClosedTab,
                     onDismiss = ui::closeTabSwitcher,
                 )
@@ -308,6 +373,9 @@ fun BrowserScreen(
                 Screen.SETTINGS -> SettingsScreen(container, ui)
                 Screen.ADDONS -> AddonsScreen(container, ui)
                 Screen.BOOKMARKS -> BookmarksScreen(container, ui)
+                Screen.HISTORY -> HistoryScreen(container, ui)
+                Screen.PASSWORDS -> PasswordsScreen(container, ui)
+                Screen.SITE_PERMISSIONS -> SitePermissionsScreen(container, ui)
             }
         }
 
@@ -356,14 +424,15 @@ fun BrowserScreen(
     PermissionRequestHost(container.permissions)
 
     val openerStillOpen = currentTab?.openerId?.let { id -> tabs.any { it.id == id } } == true
-    val backEnabled = popup != null || ui.screen != Screen.BROWSER || ui.tabSwitcherOpen || editing || fullscreen ||
-        tabState?.canGoBack == true || openerStillOpen
+    val backEnabled = popup != null || ui.screen != Screen.BROWSER || ui.tabSwitcherOpen || editing || ui.findOpen ||
+        fullscreen || tabState?.canGoBack == true || openerStillOpen
     BackHandler(enabled = backEnabled) {
         when {
             popup != null -> container.extensions.closePopup()
             ui.screen != Screen.BROWSER -> ui.closeScreen()
             ui.tabSwitcherOpen -> ui.closeTabSwitcher()
             editing -> ui.addressEditing = false
+            ui.findOpen -> ui.closeFind()
             fullscreen -> currentTab?.session?.exitFullScreen()
             tabState?.canGoBack == true -> currentTab?.session?.goBack()
             // A tab opened from a link goes away on back, returning to the page that opened it.
@@ -447,3 +516,5 @@ private fun copy(context: Context, text: String, messages: UserMessages) {
 
 /** Status bar inset is added separately; this is the tab strip plus the toolbar. */
 private val WIDE_CHROME_HEIGHT = 92.dp
+
+private const val MAX_HISTORY_SUGGESTIONS = 6

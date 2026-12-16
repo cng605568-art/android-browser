@@ -59,9 +59,9 @@ class DesktopModeManager(private val settings: SettingsRepository) {
             return true
         }
 
-        fun sessionSettings(desktop: Boolean): GeckoSessionSettings =
+        fun sessionSettings(desktop: Boolean, private: Boolean): GeckoSessionSettings =
             GeckoSessionSettings.Builder()
-                .usePrivateMode(false)
+                .usePrivateMode(private)
                 .useTrackingProtection(true)
                 .userAgentMode(
                     if (desktop) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE,
