@@ -30,9 +30,18 @@ function newId() {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function pageHtml() {
+  const copy = document.documentElement.cloneNode(true);
+  // Collapsed sections (mobile Wikipedia and others) are article text, only folded for space.
+  for (const folded of copy.querySelectorAll('[hidden="until-found"]')) {
+    folded.removeAttribute("hidden");
+  }
+  return "<!DOCTYPE html>\n" + copy.outerHTML;
+}
+
 async function storeCopy() {
   const id = newId();
-  const html = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+  const html = pageHtml();
   try {
     await browser.runtime.sendMessage({ action: "store", id, html });
   } catch (error) {

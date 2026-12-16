@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<!-- Test page for the CI emulator walkthrough: one tap asks for notification permission and
+     then shows a notification. -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Notification test</title>
+    <style>
+      button { position: fixed; inset: 0; width: 100%; height: 100%; font-size: 32px; }
+    </style>
+  </head>
+  <body>
+    <button id="ask" type="button">Send me a notification</button>
+    <script>
+      document.getElementById("ask").addEventListener("click", async () => {
+        const permission = await Notification.requestPermission();
+        document.title = "Permission: " + permission;
+        if (permission === "granted") {
+          new Notification("Kestrel test notification", { body: "Hello from a website" });
+        }
+      });
+    </script>
+  </body>
+</html>

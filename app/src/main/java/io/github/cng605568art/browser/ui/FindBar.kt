@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import io.github.cng605568art.browser.ui.components.ToolbarButton
@@ -62,7 +64,10 @@ fun FindBar(
     val focusRequester = remember { FocusRequester() }
     val currentQueryChange by rememberUpdatedState(onQueryChange)
 
+    val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    // The keyboard belongs to the find field; don't leave it open when the bar closes.
+    DisposableEffect(keyboard) { onDispose { keyboard?.hide() } }
     LaunchedEffect(focusRequests) {
         focusRequests.collect {
             query.setTextAndSelectAll(query.text.toString())
