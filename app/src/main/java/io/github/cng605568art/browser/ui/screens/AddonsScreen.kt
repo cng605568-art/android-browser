@@ -82,7 +82,7 @@ fun AddonsScreen(container: AppContainer, ui: BrowserUiController) {
                     onToggle = { enabled -> container.extensions.setEnabled(info, enabled) },
                     onTogglePrivate = { allowed -> container.extensions.setAllowedInPrivate(info, allowed) },
                     onOptions = {
-                        ui.closeScreen()
+                        ui.showBrowser()
                         container.extensions.openOptions(info.extension)
                     },
                     onRemove = { container.extensions.uninstall(info) },

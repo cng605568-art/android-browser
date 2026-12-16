@@ -2,9 +2,9 @@
 
 A fast, open-source, desktop-class Android browser built on Mozilla **GeckoView**. It has uBlock Origin built in, installs any Firefox add-on, has a desktop mode that sites can't detect as a phone, shows a PC-style tab strip on tablets and Samsung DeX, and puts a one-handed address bar at the bottom of phones. It has no analytics, ads or accounts, and every APK is built for free by GitHub Actions.
 
-> **Status:** v1.0 feature set complete. Grab an APK from the latest green Actions run (see [Download](#download)).
+> **Status:** v1.0 feature set complete, plus history, find in page, private tabs, a password manager, site notifications and reader view. Grab an APK from the latest green Actions run (see [Download](#download)).
 
-## Features (v1.0 scope)
+## Features
 
 **uBlock Origin, built in.** Every build downloads the latest release from [Raymond Hill's official GitHub releases](https://github.com/gorhill/uBlock/releases), verifies it, and bundles it unmodified. It installs on first launch and appears in Add-ons like any other add-on, with its dashboard, element picker and custom filter lists.
 
@@ -32,12 +32,27 @@ A fast, open-source, desktop-class Android browser built on Mozilla **GeckoView*
 | `Ctrl+L` | Focus address bar |
 | `Ctrl+R` / `F5` | Reload |
 | `Alt+Left` / `Alt+Right` | Back / forward |
+| `Ctrl+Shift+P` | New private tab |
+| `Ctrl+F` | Find in page |
+| `F3` / `Shift+F3` (or `Ctrl+G` / `Ctrl+Shift+G`) | Next / previous match |
+| `Ctrl+H` | History |
+| `Ctrl+Alt+R` | Reader view |
 
-**Your data stays on your device.** Bookmarks and settings export to a JSON file, and bookmarks also export to the standard HTML format that Firefox and Chrome import. Both go through Android's file picker. Google cloud backup of app data is switched off. On Android 12+, phone-to-phone transfer when you set up a new device still copies everything.
+**History and find in page.** Pages you visit in normal tabs go into a local history database. Search it, delete single pages or clear the last hour, today, the last 7 days or everything. The address bar suggests pages you visit often or recently. Find in page highlights every match and shows "3 of 12".
+
+**Private tabs.** Private tabs are a separate set of tabs (the mask button on the tab strip, the Private section of the phone's tab overview, or `Ctrl+Shift+P`). They are never saved, never go into history, and Gecko discards their cookies, cache and site storage when you close the last one. Add-ons only run in private tabs when you allow them in Add-ons; uBlock Origin is allowed by default.
+
+**Password manager.** Kestrel offers to save or update a password after you sign in, and fills it in next time. Saved passwords are encrypted with AES-256-GCM. The key is created inside Android's Keystore (in the phone's secure hardware where it has some) and can't be read out, so the encrypted file is useless if it is copied off the phone. The Passwords screen asks for your fingerprint, face or screen lock first and locks again when you leave the browser. Passwords are never synced or uploaded, and they're excluded from Android backup and from phone-to-phone transfer. You can import a CSV export from Chrome, Firefox, Edge or Bitwarden. There is deliberately no plain-text export.
+
+**Site notifications.** Sites can ask to send notifications; allowed ones appear as normal Android notifications, and tapping one takes you back to the site. They work while Kestrel is open or running in the background. Push notifications for sites you've closed (Web Push) would need Google's Firebase service, which Kestrel doesn't include. Settings > Site permissions lists every allow or block decision and lets you reset it.
+
+**Reader view.** On articles, a book icon appears in the address bar. Reader view removes menus, ads and clutter, and lets you change the text size, font (sans or serif) and colours (light, sepia, dark or automatic). It uses Mozilla's [Readability](https://github.com/mozilla/readability) library, the same one Firefox uses, inside a small built-in extension. Everything runs on the device; the article is never sent anywhere.
+
+**Your data stays on your device.** Bookmarks and settings export to a JSON file, and bookmarks also export to the standard HTML format that Firefox and Chrome import. Both go through Android's file picker. Google cloud backup of app data is switched off. On Android 12+, phone-to-phone transfer when you set up a new device still copies everything except saved passwords.
 
 **Also built in:** tabs that survive restarts, Ctrl+Shift+T-style undo for closed tabs, pinned tabs, long-press menus for links and images, a copy/paste toolbar for selected text, downloads that keep going in the background, native pickers for page dialogs (dates, colours, `<select>` lists, file and camera uploads), site permission prompts, HTTPS-only mode, Total Cookie Protection and Global Privacy Control.
 
-**Not in v1:** web notifications from sites, a built-in password manager (use a password-manager add-on such as Bitwarden), private browsing, sync, and uploading whole folders.
+**Not included:** sync between devices, push notifications for closed sites (Web Push), and uploading whole folders.
 
 **Design rules:** dense and utility-first, with 6–8 dp corners, 1 dp hairline dividers and a true-black (`#000000`) OLED dark theme. There are no gradients, glass effects or oversized cards. Every control has a 48 dp touch target and ripple feedback.
 
@@ -120,11 +135,11 @@ You need JDK 21 and the Android SDK with platform 37. Android Studio installs bo
 2. Sets up JDK 21 and restores the Gradle cache.
 3. Fetches uBlock Origin through the GitHub Releases API, preferring the Mozilla-signed Firefox package. It then checks the file against GitHub's SHA-256 digest, tests the archive, unpacks it into `app/src/main/assets/extensions/ublock_origin/`, and verifies that `manifest.json` has the add-on ID `uBlock0@raymondhill.net`, a valid manifest version, a version number and its default locale files.
 4. Decodes the signing key, if the secrets are set.
-5. Compiles every regular expression in the app with ICU, the regex engine Android uses (`.github/scripts/check-regex-icu.py`). Desktop Java accepts some patterns that Android rejects at runtime, so JVM tools can't catch these.
+5. Compiles every regular expression in the app with ICU, the regex engine Android uses (`.github/scripts/check-regex-icu.py`). Desktop Java accepts some patterns that Android rejects at runtime, so JVM tools can't catch these. It also checks that every component the manifest declares has a source file (`.github/scripts/check-manifest-classes.sh`).
 6. Runs `./gradlew assembleDebug`, plus `./gradlew assembleRelease` when a key is present.
 7. Checks that every APK contains Gecko's native library for its CPU type and the uBlock Origin files, then renames the APKs `Kestrel-<version>-build<run>-<abi>-<type>.apk`.
 8. Uploads the arm64 APK as a direct download and the other CPU types as a zip, and writes a summary with uBlock Origin, GeckoView and APK sizes on the run page.
-9. Boots an Android 15 emulator, installs the x86_64 APK, opens the browser and loads a web page (`.github/scripts/launch-smoke-test.sh`). The run fails if the app crashes or stops, and the log shows the crash's stack trace, the browser's own log and screenshots. The APKs are uploaded before this step, so it doesn't delay downloads.
+9. Boots an Android 15 emulator (Pixel 6 screen), installs the x86_64 APK and walks through the browser (`.github/scripts/launch-smoke-test.sh`): an article, reader view, find in page, history, signing in on a test page and saving the password, a site notification, the Passwords screen and a private tab. It checks that the saved-passwords file is encrypted and that Android really shows the notification. The run fails if the app crashes or a check fails, and the log shows crash stack traces, the browser's own log and a screenshot of each step. The APKs are uploaded before this step, so it doesn't delay downloads.
 
 Dependabot (`.github/dependabot.yml`) opens a pull request each week when GeckoView or another dependency has a new release. Each pull request is built before you merge it. GeckoView follows Firefox's release schedule, so these updates carry its security fixes.
 
@@ -134,19 +149,26 @@ Dependabot (`.github/dependabot.yml`) opens a pull request each week when GeckoV
 android-browser/
 ├── .github/
 │   ├── dependabot.yml                  Weekly dependency and action updates
-│   └── workflows/build-apk.yml         Free APK build pipeline
+│   ├── workflows/build-apk.yml         Free APK build pipeline
+│   ├── scripts/                        Build checks and the emulator walkthrough
+│   └── smoke-site/                     Sign-in and notification test pages for the walkthrough
 ├── app/
 │   ├── build.gradle.kts                App module: SDK levels, signing, ABI splits, dependencies
 │   ├── proguard-rules.pro              R8 rules for release builds
 │   └── src/main/
 │       ├── AndroidManifest.xml         Browser intents, DeX/desktop windowing, downloads
 │       ├── assets/extensions/
-│       │   └── ublock_origin/          Filled by CI (git-ignored)
+│       │   ├── ublock_origin/          Filled by CI (git-ignored)
+│       │   └── reader/                 Built-in reader view extension (Mozilla Readability)
 │       ├── java/io/github/cng605568art/browser/
 │       │   ├── BrowserApplication.kt   Starts GeckoView (main process only)
 │       │   ├── AppContainer.kt         Wires everything together; engine settings
 │       │   ├── MainActivity.kt         Links from other apps, keyboard shortcuts, fullscreen
-│       │   ├── tabs/                   TabRepository (restore, undo close), page events, error pages
+│       │   ├── tabs/                   TabRepository (restore, undo close, private tabs), page events, error pages
+│       │   ├── history/                HistoryRepository (SQLite), GeckoView history delegate
+│       │   ├── passwords/              Encrypted login store, Keystore cipher, CSV import, device unlock
+│       │   ├── notifications/          Site notifications as Android notifications
+│       │   ├── reader/                 Reader view (talks to the reader extension)
 │       │   ├── extensions/             ExtensionManager (built-in uBlock Origin), ExtensionPopupHost
 │       │   ├── desktop/                DesktopModeManager
 │       │   ├── search/                 SearchEngineManager (URL templates, OpenSearch)
@@ -172,14 +194,14 @@ android-browser/
 | GeckoView (stable channel, Firefox 162) | 162.0.20261204170453 |
 | Android Gradle Plugin | 9.5.3 |
 | Gradle | 9.9.4 |
-| Kotlin | 2.4.21 |
+| Kotlin | 2.5.0 |
 | Jetpack Compose / Material 3 | 1.13.1 / 1.5.0 |
-| kotlinx.serialization / coroutines | 1.11.0 / 1.10.2 |
+| kotlinx.serialization / coroutines | 1.13.0 / 1.11.0 |
 | Android | min 8.0 (API 26), target API 36, compile API 37 |
 
 The app targets API 36 rather than 37 on purpose. Apps targeting Android 17 are blocked from the local network until the user grants a new runtime permission, which would break router admin pages, NAS dashboards and `localhost` development servers in a browser.
 
-The app adds no analytics, crash reporting or ad SDKs. The table above is its complete list of libraries.
+The app adds no analytics, crash reporting or ad SDKs. The table above is its complete list of libraries, plus Mozilla's Readability JavaScript library inside the reader view extension. History uses Android's built-in SQLite and passwords use Android's built-in Keystore and biometric prompt, so neither needs a library.
 
 If the browser crashes, it saves the error details in its private storage and offers them on the next launch with **Copy** and **Share** buttons. If it can't start at all, it shows the details instead of closing. Nothing is sent anywhere unless you send it yourself.
 
@@ -203,3 +225,4 @@ Third-party software:
 
 - **GeckoView** © Mozilla, [MPL 2.0](https://www.mozilla.org/MPL/2.0/).
 - **uBlock Origin** © Raymond Hill and contributors, [GPLv3](https://github.com/gorhill/uBlock/blob/master/LICENSE.txt). It is bundled unmodified from the official releases; its source code is at [github.com/gorhill/uBlock](https://github.com/gorhill/uBlock).
+- **Readability** 0.6.0 © Arc90 Inc and Mozilla, [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). Bundled unmodified in `app/src/main/assets/extensions/reader/readability/`, from the official npm package `@mozilla/readability`.

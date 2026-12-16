@@ -13,11 +13,13 @@ mkdir -p "$log_dir"
 shots=()
 failures=0
 
-# The emulator reaches the CI machine at 10.0.2.2; the test pages are served from there.
-python3 -m http.server 8765 --bind 0.0.0.0 --directory .github/smoke-site > "$log_dir/http.log" 2>&1 &
+# Test pages are served from the CI machine and forwarded to the emulator's own localhost,
+# which browsers treat as a secure context (needed for notification permission requests).
+python3 -m http.server 8765 --bind 127.0.0.1 --directory .github/smoke-site > "$log_dir/http.log" 2>&1 &
 server_pid=$!
 trap 'kill "$server_pid" 2> /dev/null' EXIT
-site="http://10.0.2.2:8765"
+adb reverse tcp:8765 tcp:8765
+site="http://localhost:8765"
 
 shot() {
   adb exec-out screencap -p > "$log_dir/$1.png"
@@ -168,8 +170,10 @@ for _ in 1 2 3; do
 done
 sleep 3
 shot passwords
+# Back to Settings, then back to the page.
 adb shell input keyevent KEYCODE_BACK
 sleep 1
+shot settings-after-back
 adb shell input keyevent KEYCODE_BACK
 sleep 1
 

@@ -29,6 +29,7 @@ class BrowserUiController(private val container: AppContainer) {
 
     var screen by mutableStateOf(Screen.BROWSER)
         private set
+    private val screenStack = ArrayDeque<Screen>()
     var tabSwitcherOpen by mutableStateOf(false)
         private set
     var menuOpen by mutableStateOf(false)
@@ -86,10 +87,18 @@ class BrowserUiController(private val container: AppContainer) {
         tabSwitcherOpen = false
         addressEditing = false
         container.extensions.closePopup()
+        // Screens opened from another screen (Passwords from Settings) return to it on Back.
+        if (screen != Screen.BROWSER && screen != target) screenStack.addLast(screen)
         screen = target
     }
 
     fun closeScreen() {
+        screen = screenStack.removeLastOrNull() ?: Screen.BROWSER
+    }
+
+    /** Back to the page itself, from any screen. */
+    fun showBrowser() {
+        screenStack.clear()
         screen = Screen.BROWSER
     }
 
@@ -99,7 +108,7 @@ class BrowserUiController(private val container: AppContainer) {
         closeFind()
         tabs.newTab(url, private = private)
         tabSwitcherOpen = false
-        screen = Screen.BROWSER
+        showBrowser()
         if (Urls.isBlank(url)) requestAddressFocus()
     }
 
@@ -111,7 +120,7 @@ class BrowserUiController(private val container: AppContainer) {
         } else {
             tabs.newTab(url)
         }
-        screen = Screen.BROWSER
+        showBrowser()
         tabSwitcherOpen = false
     }
 
@@ -147,7 +156,7 @@ class BrowserUiController(private val container: AppContainer) {
         captureThumbnail()
         closeFind()
         tabs.switchMode(private)
-        screen = Screen.BROWSER
+        showBrowser()
     }
 
     fun toggleReader() {
@@ -159,7 +168,7 @@ class BrowserUiController(private val container: AppContainer) {
     fun openFind() {
         val tab = tabs.current() ?: return
         if (Urls.isBlank(tab.state.value.url)) return
-        screen = Screen.BROWSER
+        showBrowser()
         tabSwitcherOpen = false
         menuOpen = false
         addressEditing = false
@@ -232,7 +241,7 @@ class BrowserUiController(private val container: AppContainer) {
         val tab = tabs.current()
         if (tab == null) tabs.newTab(url) else tabs.load(tab, url)
         addressEditing = false
-        screen = Screen.BROWSER
+        showBrowser()
     }
 
     fun openTabSwitcher() {
@@ -247,7 +256,7 @@ class BrowserUiController(private val container: AppContainer) {
     }
 
     fun requestAddressFocus() {
-        screen = Screen.BROWSER
+        showBrowser()
         tabSwitcherOpen = false
         focusRequests.tryEmit(Unit)
     }
