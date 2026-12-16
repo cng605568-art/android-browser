@@ -113,9 +113,13 @@ open_url "$site/login.html"
 sleep 8
 adb shell input tap 540 300
 sleep 2
+# Pauses let the page take each input before the next key arrives.
 adb shell input text "kestrel_user"
+sleep 2
 adb shell input keyevent KEYCODE_TAB
+sleep 2
 adb shell input text "kestrel_secret_42"
+sleep 2
 adb shell input keyevent KEYCODE_ENTER
 sleep 5
 shot save-password
